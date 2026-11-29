@@ -3,9 +3,17 @@ package com.ujjaw.lumagallery.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.net.Uri
+import com.google.mlkit.vision.face.Face
+import com.google.mlkit.vision.face.FaceLandmark
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sqrt
 
 fun decodeScaled(context: Context, uri: Uri, maxDim: Int): Bitmap? {
     return try {
@@ -61,3 +69,141 @@ fun averageHash(src: Bitmap): Long {
 }
 
 fun hammingDistance(a: Long, b: Long): Int = java.lang.Long.bitCount(a xor b)
+
+// ---------------------------------------------------------------------------
+// Face fingerprints
+// ---------------------------------------------------------------------------
+
+private const val FACE_SIZE = 96
+private const val HASH_SIDE = 32
+
+private val DCT_COS: Array<FloatArray> = Array(8) { u ->
+    FloatArray(HASH_SIDE) { x -> cos(((2 * x + 1) * u * PI) / (2.0 * HASH_SIDE)).toFloat() }
+}
+
+/**
+ * Fingerprint of a face, designed to survive lighting, scale, rotation and
+ * expression changes:
+ *
+ *  1. Rotate the photo so the eyes are level (ML Kit eye landmarks).
+ *  2. Scale it so the eye distance is constant and crop a square around the face.
+ *  3. Compute a low-frequency DCT hash (perceptual hash) of that canonical crop.
+ *
+ * Returns 0 when the face cannot be read. Everything runs on-device.
+ */
+fun faceHash(src: Bitmap, face: Face): Long {
+    if (src.isRecycled) return 0L
+    val left = face.getLandmark(FaceLandmark.LEFT_EYE)?.position
+    val right = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
+    val bb = face.boundingBox
+
+    val crop = try {
+        if (left != null && right != null) {
+            val dx = right.x - left.x
+            val dy = right.y - left.y
+            val eyeDist = sqrt(dx * dx + dy * dy)
+            if (eyeDist >= 10f) {
+                canonicalCrop(src, left.x, left.y, right.x, right.y, eyeDist)
+            } else {
+                bboxCrop(src, bb.left, bb.top, bb.width(), bb.height())
+            }
+        } else {
+            bboxCrop(src, bb.left, bb.top, bb.width(), bb.height())
+        }
+    } catch (e: Exception) {
+        null
+    } ?: return 0L
+
+    return try {
+        dctHash(crop)
+    } catch (e: Exception) {
+        0L
+    } finally {
+        if (crop !== src && !crop.isRecycled) crop.recycle()
+    }
+}
+
+/** Eye-level, scale-normalised square crop of the face. */
+private fun canonicalCrop(
+    src: Bitmap,
+    lx: Float,
+    ly: Float,
+    rx: Float,
+    ry: Float,
+    eyeDist: Float
+): Bitmap {
+    val angle = Math.toDegrees(atan2((ry - ly).toDouble(), (rx - lx).toDouble())).toFloat()
+    val midX = (lx + rx) / 2f
+    val midY = (ly + ry) / 2f
+    // A face is roughly 2.6 eye-widths wide; eyes sit ~40% down the face.
+    val side = eyeDist * 2.6f
+    val cx = midX
+    val cy = midY + eyeDist * 0.55f
+
+    val out = Bitmap.createBitmap(FACE_SIZE, FACE_SIZE, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    val scale = FACE_SIZE / side
+    canvas.translate(FACE_SIZE / 2f, FACE_SIZE / 2f)
+    canvas.rotate(-angle)
+    canvas.scale(scale, scale)
+    canvas.translate(-cx, -cy)
+    canvas.drawBitmap(src, 0f, 0f, paint)
+    return out
+}
+
+private fun bboxCrop(src: Bitmap, leftF: Int, topF: Int, wF: Int, hF: Int): Bitmap {
+    val l = leftF.coerceIn(0, src.width - 1)
+    val t = topF.coerceIn(0, src.height - 1)
+    val w = wF.coerceAtMost(src.width - l).coerceAtLeast(1)
+    val h = hF.coerceAtMost(src.height - t).coerceAtLeast(1)
+    return Bitmap.createBitmap(src, l, t, w, h)
+}
+
+/** 64-bit DCT perceptual hash (uses the 8x8 lowest frequencies, DC excluded). */
+private fun dctHash(src: Bitmap): Long {
+    if (src.isRecycled) return 0L
+    val small = if (src.width == HASH_SIDE && src.height == HASH_SIDE) src
+    else Bitmap.createScaledBitmap(src, HASH_SIDE, HASH_SIDE, true)
+    try {
+        val px = IntArray(HASH_SIDE * HASH_SIDE)
+        try {
+            small.getPixels(px, 0, HASH_SIDE, 0, 0, HASH_SIDE, HASH_SIDE)
+        } catch (e: Exception) {
+            return 0L
+        }
+        val lum = FloatArray(HASH_SIDE * HASH_SIDE)
+        for (i in lum.indices) {
+            val p = px[i]
+            lum[i] = 0.299f * ((p shr 16) and 0xFF) +
+                0.587f * ((p shr 8) and 0xFF) +
+                0.114f * (p and 0xFF)
+        }
+
+        val coeffs = FloatArray(64)
+        for (v in 0 until 8) {
+            for (u in 0 until 8) {
+                var sum = 0f
+                for (y in 0 until HASH_SIDE) {
+                    val cy = DCT_COS[v][y]
+                    if (cy == 0f) continue
+                    var row = 0f
+                    for (x in 0 until HASH_SIDE) row += lum[y * HASH_SIDE + x] * DCT_COS[u][x]
+                    sum += row * cy
+                }
+                coeffs[v * 8 + u] = sum
+            }
+        }
+
+        val median = coeffs.copyOfRange(1, 64).sortedArray()[31]
+        var bits = 0L
+        var bit = 0
+        for (i in 1 until 64) {
+            if (coeffs[i] > median) bits = bits or (1L shl bit)
+            bit++
+        }
+        return bits
+    } finally {
+        if (small !== src && !small.isRecycled) small.recycle()
+    }
+}

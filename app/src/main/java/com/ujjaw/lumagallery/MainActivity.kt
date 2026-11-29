@@ -1,7 +1,7 @@
 package com.ujjaw.lumagallery
 
+import android.content.Context
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
@@ -9,11 +9,20 @@ import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.ui.App
 import com.ujjaw.lumagallery.ui.theme.LumaTheme
 import com.ujjaw.lumagallery.work.IndexScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppDb.init(applicationContext)
+        // Debug hook: `adb shell am start -n com.ujjaw.lumagallery/.MainActivity
+        // --ez regroup_now true` re-runs grouping from stored face vectors.
+        if (intent?.getBooleanExtra("regroup_now", false) == true) {
+            getSharedPreferences("luma", Context.MODE_PRIVATE)
+                .edit().putBoolean("faces_regroup", true).apply()
+        }
+        resetPeopleOnce()
         enableEdgeToEdge()
         setContent {
             LumaTheme {
@@ -28,5 +37,42 @@ class MainActivity : FragmentActivity() {
         // Workers skip already-indexed items, so this is cheap when nothing is new.
         IndexScheduler.content(this)
         IndexScheduler.faces(this)
+    }
+
+    /**
+     * People used to be grouped from image hashes, which carried no identity
+     * signal — that is where the hundreds of "Person N" entries came from.
+     * Grouping now uses face embeddings, so unnamed groups are discarded once and
+     * rebuilt in the background. Groups you actually named are kept as anchors.
+     * Photos are never touched.
+     */
+    private fun resetPeopleOnce() {
+        val prefs = getSharedPreferences("luma", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("people_v4", false)) return
+        runBlocking(Dispatchers.IO) {
+            try {
+                val db = AppDb.db
+                // Keep the names the user typed as suggestions for the rebuild,
+                // even though the groups themselves are being discarded.
+                val names = db.personDao().allOnce()
+                    .map { it.name.trim() }
+                    .filter { isRealName(it) }
+                    .toSet()
+                if (names.isNotEmpty()) {
+                    prefs.edit().putStringSet("known_names", names).apply()
+                }
+                db.faceDao().deleteAll()
+                db.personDao().deleteAll()
+                db.scannedDao().clear()
+            } catch (e: Exception) {
+                android.util.Log.w("MainActivity", "people reset failed: ${e.message}")
+            }
+        }
+        prefs.edit().putBoolean("people_v4", true).apply()
+    }
+
+    private fun isRealName(name: String): Boolean {
+        val n = name.trim()
+        return n.isNotEmpty() && !Regex("^Person\\s+\\d+$", RegexOption.IGNORE_CASE).matches(n)
     }
 }

@@ -36,6 +36,11 @@ android {
     buildFeatures {
         compose = true
     }
+    androidResources {
+        // The face-embedding model is memory-mapped; compressing it in the APK
+        // would force a full copy into RAM on every launch.
+        noCompress += "tflite"
+    }
 }
 
 kotlin {
@@ -70,5 +75,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
     implementation("com.google.android.gms:play-services-mlkit-image-labeling:16.0.8")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+    // Runs the bundled MobileFaceNet face-embedding model (192-d identity vectors).
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

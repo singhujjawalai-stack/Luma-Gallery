@@ -31,10 +31,38 @@ object IndexScheduler {
         }
     }
 
+    /**
+     * Queues the next slice of a long scan behind the currently running worker.
+     * KEEP cannot be used here because the current request is still RUNNING.
+     */
+    fun facesNext(context: Context) {
+        val wm = WorkManager.getInstance(context.applicationContext)
+        val constraints = Constraints.Builder()
+            .setRequiresBatteryNotLow(true)
+            .build()
+        val req = OneTimeWorkRequestBuilder<FaceIndexWorker>()
+            .setConstraints(constraints)
+            .build()
+        wm.enqueueUniqueWork("face_index", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+    }
+
+    /**
+     * Rebuilds the unnamed groups from the identity vectors already stored on
+     * device — seconds instead of a full re-scan. Named groups are kept.
+     */
+    fun regroup(context: Context) {
+        context.applicationContext.getSharedPreferences("luma", Context.MODE_PRIVATE)
+            .edit().putBoolean("faces_regroup", true).apply()
+        schedule(context, "face_index", Indexing.faceRunning, replace = true) {
+            OneTimeWorkRequestBuilder<FaceIndexWorker>()
+        }
+    }
+
     private inline fun schedule(
         context: Context,
         name: String,
         live: Boolean,
+        replace: Boolean = false,
         request: () -> OneTimeWorkRequest.Builder
     ) {
         val wm = WorkManager.getInstance(context.applicationContext)
@@ -42,6 +70,14 @@ object IndexScheduler {
             .setRequiresBatteryNotLow(true)
             .build()
         val req = request().setConstraints(constraints).build()
+
+        if (replace) {
+            // User asked for a fresh regroup: drop any running scan and start now.
+            wm.cancelUniqueWork(name).result.addListener({
+                wm.enqueueUniqueWork(name, ExistingWorkPolicy.REPLACE, req)
+            }, ContextCompat.getMainExecutor(context))
+            return
+        }
 
         val future = wm.getWorkInfosForUniqueWork(name)
         future.addListener({

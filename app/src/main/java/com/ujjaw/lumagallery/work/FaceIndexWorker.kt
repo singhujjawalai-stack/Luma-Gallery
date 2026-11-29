@@ -1,38 +1,77 @@
-package com.ujjaw.lumagallery.work
+﻿package com.ujjaw.lumagallery.work
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.mlkit.vision.face.FaceLandmark
 import com.ujjaw.lumagallery.data.MediaLib
+import com.ujjaw.lumagallery.data.db.AppDatabase
 import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.FaceEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
 import com.ujjaw.lumagallery.data.db.ScannedEntity
-import com.ujjaw.lumagallery.util.averageHash
+import com.ujjaw.lumagallery.util.FaceEmbedder
 import com.ujjaw.lumagallery.util.decodeScaled
-import com.ujjaw.lumagallery.util.hammingDistance
+import com.ujjaw.lumagallery.util.similarity
+import com.ujjaw.lumagallery.util.toBytes
+import com.ujjaw.lumagallery.util.toFloats
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.max
+import kotlin.math.min
 
 /**
- * On-device face indexing with improved clustering:
- *  1. Detects faces (min 15% of image side, so tiny/poster faces are ignored).
- *  2. Assigns a face to a person if it is close to ANY face already assigned to
- *     that person (min-linkage, not just a single centroid) — this keeps photos
- *     of the same person taken in very different conditions in one group.
- *  3. After the first pass, runs a merge pass (union-find over persons) that
- *     joins groups which are near-identical, fixing split clusters.
- * Everything runs locally — no network.
+ * On-device face indexing and grouping.
+ *
+ * Identity comes from the bundled MobileFaceNet embedding model (192-d), not
+ * from image hashes. Faces are clustered offline by mutual similarity, so the
+ * result does not depend on scan order. People start unnamed; the UI always
+ * shows the face, never "Person 37".
+ *
+ * Nothing leaves the phone.
  */
 class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    companion object {
+        /**
+         * Neighbours per face in the clustering graph. An edge is kept only when
+         * both faces rank each other this high, which stops blurry or generic
+         * crops from chaining unrelated people together.
+         */
+        private const val CW_K = 10
+
+        /**
+         * Similarity needed for a mutual-neighbour edge. Below this the crops are
+         * not the same person often enough to join them; 0.80 was chosen by
+         * checking contact sheets of the biggest groups on real photos.
+         */
+        private const val CW_EDGE = 0.80f
+
+        private const val BATCH = 1500
+        private const val INSERT_EVERY = 40
+
+        /** Faces smaller than this (on the 1024 px decode) are too low-res to identify. */
+        private const val MIN_FACE_PX = 64
+
+        /** Decode size for detection: big enough for small faces in group photos. */
+        private const val DECODE_PX = 1024
+
+        private const val REGROUP_PREF = "faces_regroup"
+
+        private val PLACEHOLDER = Regex("^Person\\s+\\d+$", RegexOption.IGNORE_CASE)
+
+        fun isNamed(name: String): Boolean {
+            val n = name.trim()
+            return n.isNotEmpty() && !PLACEHOLDER.matches(n)
+        }
+    }
 
     override suspend fun doWork(): Result {
         val db = AppDb.db
@@ -44,13 +83,28 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
         } catch (e: Exception) {
             emptyList()
         }
-        val already = db.faceDao().allOnce().map { MediaLib.norm(it.mediaUri) }.toSet() +
+
+        val prefs = ctx.getSharedPreferences("luma", Context.MODE_PRIVATE)
+        val regroup = prefs.getBoolean(REGROUP_PREF, false)
+        if (regroup) prefs.edit().putBoolean(REGROUP_PREF, false).apply()
+
+        if (regroup) {
+            android.util.Log.d("FaceIndexWorker", "regroup from stored embeddings")
+            clusterUnnamed(db)
+            return Result.success()
+        }
+
+        val persons = db.personDao().allOnce()
+        val faces = db.faceDao().allOnce()
+
+        // Photos with an identity vector are done; photos that still only have
+        // legacy (vector-less) rows must be revisited so their faces get one.
+        val already = faces.filter { it.embedding != null }.map { MediaLib.norm(it.mediaUri) }.toSet() +
             db.scannedDao().allOnce().map { MediaLib.norm(it.uri) }.toSet()
 
-        // Newest unindexed images first, capped per run (subsequent runs continue).
         val images = media
             .filter { !it.isVideo && MediaLib.norm(it.uri) !in already }
-            .take(1500)
+            .take(BATCH)
 
         android.util.Log.d(
             "FaceIndexWorker",
@@ -58,169 +112,322 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
         )
 
         if (images.isEmpty()) {
-            android.util.Log.d("FaceIndexWorker", "nothing new to scan")
+            // A killed scan can leave faces without a group; cluster them now so
+            // they are not invisible until the next new photo arrives.
+            val known = persons.map { it.id }.toSet()
+            if (faces.any { it.personId !in known }) {
+                android.util.Log.d("FaceIndexWorker", "nothing new to scan, clustering orphans")
+                clusterUnnamed(db)
+            } else {
+                android.util.Log.d("FaceIndexWorker", "nothing new to scan")
+            }
             return Result.success()
+        }
+
+        val namedIds = persons.filter { isNamed(it.name) }.map { it.id }.toSet()
+        // Rows of named groups are matched back to detections by position, so a
+        // rescan never duplicates them and their names survive.
+        val byUri = HashMap<String, MutableList<FaceEntity>>()
+        faces.filter { it.personId in namedIds }.forEach {
+            byUri.getOrPut(it.mediaUri) { mutableListOf() }.add(it)
         }
 
         val options = FaceDetectorOptions.Builder()
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
             .setMinFaceSize(0.15f)
             .build()
         val detector = FaceDetection.getClient(options)
+        val embedder = FaceEmbedder(ctx)
 
-        // personId -> member hashes (for min-linkage matching)
-        val members = HashMap<Long, MutableList<Long>>()
-        val counts = HashMap<Long, Int>()
+        val pending = mutableListOf<FaceEntity>()
 
         Indexing.faceRunning = true
+        Indexing.faceDone = 0
+        Indexing.faceTotal = images.size
         try {
             for (m in images) {
                 coroutineContext.ensureActive()
-                if (MediaLib.norm(m.uri) in already) continue
+                Indexing.faceDone += 1
 
-                val bmp = decodeScaled(ctx, Uri.parse(m.uri), 640)
+                val bmp = decodeScaled(ctx, Uri.parse(m.uri), DECODE_PX)
                 if (bmp == null) {
-                    // Unreadable (e.g. cloud-only) — record it so we don't retry forever.
                     db.scannedDao().markAll(listOf(ScannedEntity(uri = m.uri)))
                     continue
                 }
                 try {
-                    val faces = detector.process(InputImage.fromBitmap(bmp, 0)).await()
-                    for (f in faces) {
+                    val detections = detector.process(InputImage.fromBitmap(bmp, 0)).await()
+                    val legacy = byUri.remove(m.uri)
+
+                    for (f in detections) {
                         val bb = f.boundingBox
                         val left = bb.left.coerceAtLeast(0)
                         val top = bb.top.coerceAtLeast(0)
                         val w = bb.width().coerceAtMost(bmp.width - left)
                         val h = bb.height().coerceAtMost(bmp.height - top)
-                        if (w < 48 || h < 48) continue
+                        if (w < MIN_FACE_PX || h < MIN_FACE_PX) continue
 
-                        val faceBmp = Bitmap.createBitmap(bmp, left, top, w, h)
-                        val hash = averageHash(Bitmap.createScaledBitmap(faceBmp, 8, 8, true))
-                        if (hash == 0L) continue
+                        val emb = embedder.embed(
+                            bmp,
+                            f.getLandmark(FaceLandmark.LEFT_EYE)?.position,
+                            f.getLandmark(FaceLandmark.RIGHT_EYE)?.position
+                        ) ?: continue
 
-                        // min-linkage: distance to the closest member of every person
-                        var bestId = -1L
-                        var bestDist = Int.MAX_VALUE
-                        for ((pid, hashes) in members) {
-                            for (h2 in hashes) {
-                                val d = hammingDistance(h2, hash)
-                                if (d < bestDist) {
-                                    bestDist = d
-                                    bestId = pid
-                                }
+                        val existing = legacy?.firstOrNull {
+                            iou(it, bmp.width, bmp.height, left, top, w, h) >= 0.5f
+                        }
+                        if (existing != null) {
+                            legacy?.remove(existing)
+                            if (existing.embedding == null) {
+                                db.faceDao().setEmbedding(existing.id, emb.toBytes())
                             }
+                            continue
                         }
 
-                        val personId: Long
-                        if (bestId != -1L && bestDist <= 12) {
-                            personId = bestId
-                            counts[personId] = (counts[personId] ?: 0) + 1
-                        } else {
-                            personId = db.personDao().insert(
-                                PersonEntity(
-                                    name = "Person ${(members.size + 1)}",
-                                    centroid = hash,
-                                    count = 1,
-                                    coverUri = m.uri
-                                )
-                            )
-                            counts[personId] = 1
-                        }
-                        members.getOrPut(personId) { mutableListOf() }.add(hash)
-
-                        db.faceDao().insertAll(
-                            listOf(
-                                FaceEntity(
-                                    mediaUri = m.uri,
-                                    personId = personId,
-                                    hash = hash,
-                                    l = left / bmp.width.toFloat(),
-                                    t = top / bmp.height.toFloat(),
-                                    r = (left + w) / bmp.width.toFloat(),
-                                    b = (top + h) / bmp.height.toFloat()
-                                )
-                            )
+                        // Faces are clustered offline after the batch, so the
+                        // grouping does not depend on scan order.
+                        pending += FaceEntity(
+                            mediaUri = m.uri,
+                            personId = 0L,
+                            hash = 0L,
+                            l = left / bmp.width.toFloat(),
+                            t = top / bmp.height.toFloat(),
+                            r = (left + w) / bmp.width.toFloat(),
+                            b = (top + h) / bmp.height.toFloat(),
+                            embedding = emb.toBytes()
                         )
+                        if (pending.size >= INSERT_EVERY) {
+                            db.faceDao().insertAll(pending)
+                            pending.clear()
+                        }
                     }
-                    // Mark as scanned even when no faces were found.
                     db.scannedDao().markAll(listOf(ScannedEntity(uri = m.uri)))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // Skip unreadable images
+                    // Unreadable photo â€” skip it, the marker still moves us forward.
                 } finally {
-                    // Never recycle while cancelled work may still be reading the bitmap.
                     if (coroutineContext.isActive) bmp.recycle()
                 }
             }
+            if (pending.isNotEmpty()) {
+                db.faceDao().insertAll(pending)
+                pending.clear()
+            }
         } finally {
             detector.close()
+            embedder.close()
             Indexing.faceRunning = false
+            Indexing.faceTotal = 0
+            Indexing.faceDone = 0
         }
 
-        // Persist updated counts
-        for ((pid, c) in counts) {
-            db.personDao().byId(pid)?.let { db.personDao().update(it.copy(count = c)) }
-        }
+        clusterUnnamed(db)
 
-        mergeSplitGroups(db)
+        // More photos than one batch: queue the next slice to run right after this.
+        if (images.size >= BATCH) IndexScheduler.facesNext(ctx)
 
         return Result.success()
     }
 
-    /** Union-find pass that joins near-identical person groups. */
-    private suspend fun mergeSplitGroups(db: com.ujjaw.lumagallery.data.db.AppDatabase) {
+    /** Pixel IoU between a stored (normalised) face box and a new detection. */
+    private fun iou(
+        face: FaceEntity,
+        width: Int,
+        height: Int,
+        left: Int,
+        top: Int,
+        w: Int,
+        h: Int
+    ): Float {
+        val l = face.l * width
+        val t = face.t * height
+        val r = face.r * width
+        val b = face.b * height
+        val ix = max(0f, min(r, (left + w).toFloat()) - max(l, left.toFloat()))
+        val iy = max(0f, min(b, (top + h).toFloat()) - max(t, top.toFloat()))
+        val inter = ix * iy
+        val union = (r - l) * (b - t) + w.toFloat() * h - inter
+        return if (union <= 0f) 0f else inter / union
+    }
+
+    /**
+     * Groups every unnamed face by identity vector.
+     *
+     * Clustering runs over the whole set instead of face by face, so the result
+     * does not depend on scan order and one group cannot snowball just because
+     * it already contains many faces:
+     *
+     *  1. each face gets its k nearest neighbours by cosine similarity;
+     *  2. only mutual neighbours above [CW_EDGE] are linked, so a blurry or
+     *     generic crop cannot bridge two different people;
+     *  3. connected components of that graph become the people.
+     *
+     * Splitting is preferred over mixing: the People screen lets you merge two
+     * groups with a tap, and a wrong merge is much harder to notice and undo.
+     *
+     * Named groups are anchors and are left untouched. No photo is re-read, so
+     * a regroup takes seconds.
+     */
+    private suspend fun clusterUnnamed(db: AppDatabase) {
         val persons = db.personDao().allOnce()
-        if (persons.size < 2) return
+        val namedIds = persons.filter { isNamed(it.name) }.map { it.id }.toSet()
         val faces = db.faceDao().allOnce()
-        val byPerson = faces.groupBy { it.personId }.mapValues { v -> v.value.map { it.hash } }
 
-        val parent = HashMap<Long, Long>()
-        persons.forEach { parent[it.id] = it.id }
-        val size = persons.associate { it.id to it.count }.toMutableMap()
+        val unnamed = faces.filter { it.personId !in namedIds }
+        // Rows without a vector cannot be compared; drop them (they are re-created
+        // by the next real scan if the photo still has a face).
+        unnamed.filter { it.embedding == null }.forEach { db.faceDao().deleteFace(it.id) }
+        val usable = unnamed.filter { it.embedding != null }
 
-        fun find(x: Long): Long {
+        if (namedIds.isEmpty()) {
+            db.personDao().deleteAll()
+        } else {
+            db.personDao().deleteExcept(namedIds.toList())
+        }
+
+        if (usable.isEmpty()) return
+
+        val started = System.currentTimeMillis()
+        val vecs = usable.map { it.embedding!!.toFloats() }
+        val labels = clusterEmbeddings(vecs, CW_K, CW_EDGE)
+        val elapsed = System.currentTimeMillis() - started
+
+        val byLabel = HashMap<Int, MutableList<Int>>()
+        for (i in labels.indices) byLabel.getOrPut(labels[i]) { mutableListOf() }.add(i)
+        android.util.Log.d(
+            "FaceIndexWorker",
+            "clustered ${vecs.size} faces into ${byLabel.size} groups in $elapsed ms " +
+                "top=${byLabel.values.map { it.size }.sortedDescending().take(12)}"
+        )
+
+        Indexing.faceRunning = true
+        Indexing.faceTotal = byLabel.size
+        Indexing.faceDone = 0
+        try {
+            var done = 0
+            for (idxs in byLabel.values) {
+                coroutineContext.ensureActive()
+                Indexing.faceDone = ++done
+                val cover = usable[idxs.first()].mediaUri
+                val pid = db.personDao().insert(
+                    PersonEntity(name = "", centroid = 0, count = 0, coverUri = cover)
+                )
+                for (i in idxs) db.faceDao().reassign(usable[i].id, pid)
+            }
+        } finally {
+            Indexing.faceRunning = false
+            Indexing.faceTotal = 0
+            Indexing.faceDone = 0
+        }
+
+        refreshPeople(db)
+    }
+
+    /**
+     * Mutual kNN graph: returns one component label per vector.
+     */
+    private fun clusterEmbeddings(
+        vecs: List<FloatArray>,
+        k: Int,
+        edgeMin: Float
+    ): IntArray {
+        val n = vecs.size
+        if (n <= 1) return IntArray(n)
+        val kk = k.coerceIn(2, minOf(32, n - 1))
+
+        // --- k nearest neighbours -------------------------------------------
+        val nnIdx = Array(n) { IntArray(kk) { -1 } }
+        val nnSim = Array(n) { FloatArray(kk) { -1f } }
+        for (i in 0 until n) {
+            val vi = vecs[i]
+            val idx = nnIdx[i]
+            val sims = nnSim[i]
+            var count = 0
+            for (j in 0 until n) {
+                if (i == j) continue
+                val s = similarity(vi, vecs[j])
+                if (count == kk && s <= sims[kk - 1]) continue
+                var p = if (count < kk) count else kk - 1
+                while (p > 0 && sims[p - 1] < s) {
+                    sims[p] = sims[p - 1]
+                    idx[p] = idx[p - 1]
+                    p--
+                }
+                sims[p] = s
+                idx[p] = j
+                if (count < kk) count++
+            }
+        }
+
+        // --- mutual kNN components -------------------------------------------
+        // An edge survives only when both faces rank each other as neighbours
+        // and agree at least [edgeMin]. That prunes "hub" faces (blurry or
+        // generic crops that look a bit like everyone), which is what used to
+        // chain unrelated people into one giant group.
+        fun isNeighbour(of: Int, who: Int): Boolean {
+            val idx = nnIdx[of]
+            for (p in 0 until kk) {
+                val v = idx[p]
+                if (v < 0) break
+                if (v == who) return true
+            }
+            return false
+        }
+
+        val parent = HashMap<Int, Int>()
+        fun find(x: Int): Int {
             var r = x
-            while (parent[r] != r) {
-                parent[r] = parent[parent[r]]!!
-                r = parent[r]!!
-            }
-            return r
-        }
-
-        for (i in persons.indices) {
-            for (j in i + 1 until persons.size) {
-                val r1 = find(persons[i].id)
-                val r2 = find(persons[j].id)
-                if (r1 == r2) continue
-                val h1 = byPerson[r1] ?: continue
-                val h2 = byPerson[r2] ?: continue
-                var minD = Int.MAX_VALUE
-                outer@ for (a in h1) {
-                    for (b in h2) {
-                        val d = hammingDistance(a, b)
-                        if (d < minD) {
-                            minD = d
-                            if (minD <= 10) break@outer
-                        }
-                    }
-                }
-                if (minD <= 10) {
-                    val (small, big) = if ((size[r1] ?: 0) <= (size[r2] ?: 0)) r1 to r2 else r2 to r1
-                    parent[small] = big
-                    size[big] = (size[big] ?: 0) + (size[small] ?: 0)
-                    db.faceDao().moveFaces(small, big)
-                    db.personDao().delete(small)
-                }
+            while (true) {
+                val p = parent[r] ?: return r
+                r = p
             }
         }
 
-        // Recompute counts/covers after merging so the People list shows real numbers.
-        val finalByPerson = db.faceDao().allOnce().groupBy { it.personId }
+        fun union(a: Int, b: Int) {
+            val ra = find(a)
+            val rb = find(b)
+            if (ra != rb) parent[rb] = ra
+        }
+
+        for (i in 0 until n) {
+            val idx = nnIdx[i]
+            val sims = nnSim[i]
+            for (p in 0 until kk) {
+                val j = idx[p]
+                if (j < 0) break
+                if (sims[p] < edgeMin) break
+                if (isNeighbour(j, i)) union(i, j)
+            }
+        }
+
+        val rootToNew = HashMap<Int, Int>()
+        val out = IntArray(n)
+        var next = 0
+        for (i in 0 until n) {
+            val r = find(i)
+            out[i] = rootToNew.getOrPut(r) { next++ }
+        }
+        return out
+    }
+
+    /** Recompute photo counts and avatar faces; drop empty groups. */
+    private suspend fun refreshPeople(db: AppDatabase) {
+        val byPerson = db.faceDao().allOnce().groupBy { it.personId }
         for (p in db.personDao().allOnce()) {
-            val fs = finalByPerson[p.id] ?: continue
-            if (fs.isEmpty()) continue
-            db.personDao().update(p.copy(count = fs.size, coverUri = fs.first().mediaUri))
+            val fs = byPerson[p.id]
+            if (fs.isNullOrEmpty()) {
+                db.personDao().delete(p.id)
+                continue
+            }
+            val best = fs.maxByOrNull { (it.r - it.l) * (it.b - it.t) } ?: fs.first()
+            db.personDao().update(
+                p.copy(
+                    count = fs.map { it.mediaUri }.distinct().size,
+                    coverUri = best.mediaUri,
+                    centroid = 0L
+                )
+            )
         }
     }
 }

@@ -59,7 +59,12 @@ data class FaceEntity(
     val l: Float,
     val t: Float,
     val r: Float,
-    val b: Float
+    val b: Float,
+    /**
+     * 192-d L2-normalised MobileFaceNet identity vector, little-endian floats.
+     * Null for rows written by older versions (recomputed on the next scan).
+     */
+    val embedding: ByteArray? = null
 )
 
 /**
@@ -140,11 +145,18 @@ interface PersonDao {
     @Query("UPDATE persons SET name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
 
+    /** Live count during a scan, so groups never show "0 photos" while filling. */
+    @Query("UPDATE persons SET count = (SELECT COUNT(DISTINCT mediaUri) FROM faces WHERE personId = :id) WHERE id = :id")
+    suspend fun recount(id: Long)
+
     @Query("DELETE FROM persons WHERE id = :id")
     suspend fun delete(id: Long)
 
     @Query("DELETE FROM persons")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM persons WHERE id NOT IN (:keep)")
+    suspend fun deleteExcept(keep: List<Long>)
 }
 
 @Dao
@@ -182,6 +194,9 @@ interface FaceDao {
     @Query("SELECT * FROM faces")
     suspend fun allOnce(): List<FaceEntity>
 
+    @Query("SELECT * FROM faces")
+    fun allFlow(): Flow<List<FaceEntity>>
+
     @Query("UPDATE faces SET personId = :to WHERE id = :faceId")
     suspend fun reassign(faceId: Long, to: Long)
 
@@ -196,6 +211,12 @@ interface FaceDao {
 
     @Query("DELETE FROM faces")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM faces WHERE personId NOT IN (:keep)")
+    suspend fun deleteExcept(keep: List<Long>)
+
+    @Query("UPDATE faces SET embedding = :embedding WHERE id = :id")
+    suspend fun setEmbedding(id: Long, embedding: ByteArray)
 
     @Query("SELECT COUNT(*) FROM faces")
     suspend fun total(): Int
@@ -215,7 +236,7 @@ interface ScannedDao {
 
 @Database(
     entities = [FavoriteEntity::class, HiddenFolderEntity::class, HiddenItemEntity::class, PersonEntity::class, FaceEntity::class, ContentEntity::class, ScannedEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -260,10 +281,16 @@ object AppDb {
         }
     }
 
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `faces` ADD COLUMN `embedding` BLOB")
+        }
+    }
+
     fun init(context: Context) {
         if (!::db.isInitialized) {
             db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "luma.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
                 .build()
         }
