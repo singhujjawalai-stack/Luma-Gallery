@@ -16,6 +16,7 @@ import com.ujjaw.lumagallery.data.db.PersonEntity
 import com.ujjaw.lumagallery.data.db.ScannedEntity
 import com.ujjaw.lumagallery.util.FaceEmbedder
 import com.ujjaw.lumagallery.util.decodeScaled
+import com.ujjaw.lumagallery.util.normalize
 import com.ujjaw.lumagallery.util.similarity
 import com.ujjaw.lumagallery.util.toBytes
 import com.ujjaw.lumagallery.util.toFloats
@@ -53,6 +54,15 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
          * checking contact sheets of the biggest groups on real photos.
          */
         private const val CW_EDGE = 0.80f
+
+        /** Groups smaller than this are never auto-assigned to a named person. */
+        private const val ANCHOR_MIN_FACES = 3
+
+        /** Whole-group centroid similarity needed to join a named person. */
+        private const val ANCHOR_SIM = 0.80f
+
+        /** ...and it must beat the next named person by this much. */
+        private const val ANCHOR_MARGIN = 0.08f
 
         private const val BATCH = 1500
         private const val INSERT_EVERY = 40
@@ -263,11 +273,14 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
      *     generic crop cannot bridge two different people;
      *  3. connected components of that graph become the people.
      *
+     * A finished component that clearly matches someone you already named is
+     * handed to them instead of creating a duplicate, so new photos keep joining
+     * the right person. The match is deliberately strict (whole-group centroid,
+     * never a single photo) because a wrong merge is hard to notice.
+     *
      * Splitting is preferred over mixing: the People screen lets you merge two
      * groups with a tap, and a wrong merge is much harder to notice and undo.
-     *
-     * Named groups are anchors and are left untouched. No photo is re-read, so
-     * a regroup takes seconds.
+     * No photo is re-read, so a regroup takes seconds.
      */
     private suspend fun clusterUnnamed(db: AppDatabase) {
         val persons = db.personDao().allOnce()
@@ -280,6 +293,7 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
         unnamed.filter { it.embedding == null }.forEach { db.faceDao().deleteFace(it.id) }
         val usable = unnamed.filter { it.embedding != null }
 
+        // Unnamed groups are rebuilt from scratch; named groups are anchors.
         if (namedIds.isEmpty()) {
             db.personDao().deleteAll()
         } else {
@@ -301,17 +315,30 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 "top=${byLabel.values.map { it.size }.sortedDescending().take(12)}"
         )
 
+        val anchors = namedCentroids(db, namedIds)
+
         Indexing.faceRunning = true
         Indexing.faceTotal = byLabel.size
         Indexing.faceDone = 0
         try {
             var done = 0
-            for (idxs in byLabel.values) {
+            for ((label, idxs) in byLabel) {
                 coroutineContext.ensureActive()
                 Indexing.faceDone = ++done
-                val cover = usable[idxs.first()].mediaUri
-                val pid = db.personDao().insert(
-                    PersonEntity(name = "", centroid = 0, count = 0, coverUri = cover)
+                val anchor = matchNamed(vecs, idxs, anchors)
+                if (anchor != null) {
+                    android.util.Log.d(
+                        "FaceIndexWorker",
+                        "anchor: ${idxs.size}-face group -> ${anchor.second}"
+                    )
+                }
+                val pid = anchor?.first ?: db.personDao().insert(
+                    PersonEntity(
+                        name = "",
+                        centroid = 0,
+                        count = 0,
+                        coverUri = usable[idxs.first()].mediaUri
+                    )
                 )
                 for (i in idxs) db.faceDao().reassign(usable[i].id, pid)
             }
@@ -322,6 +349,58 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
         }
 
         refreshPeople(db)
+    }
+
+    /** Centroid of each named person's faces, for conservative auto-assignment. */
+    private suspend fun namedCentroids(
+        db: AppDatabase,
+        namedIds: Set<Long>
+    ): Map<Long, Pair<FloatArray, String>> {
+        if (namedIds.isEmpty()) return emptyMap()
+        val names = db.personDao().allOnce().associate { it.id to it.name }
+        val out = HashMap<Long, Pair<FloatArray, String>>()
+        for ((pid, fs) in db.faceDao().allOnce().groupBy { it.personId }) {
+            if (pid !in namedIds) continue
+            val vs = fs.mapNotNull { it.embedding?.toFloats() }
+            if (vs.isEmpty()) continue
+            out[pid] = centroidOf(vs) to (names[pid] ?: "")
+        }
+        return out
+    }
+
+    /**
+     * Returns the named person this whole group clearly belongs to, or null.
+     * Small groups and close calls stay unnamed on purpose.
+     */
+    private fun matchNamed(
+        vecs: List<FloatArray>,
+        idxs: List<Int>,
+        anchors: Map<Long, Pair<FloatArray, String>>
+    ): Pair<Long, String>? {
+        if (anchors.isEmpty() || idxs.size < ANCHOR_MIN_FACES) return null
+        val c = centroidOf(idxs.map { vecs[it] })
+        var bestId = -1L
+        var best = -1f
+        var second = -1f
+        for ((id, a) in anchors) {
+            val s = similarity(c, a.first)
+            if (s > best) {
+                second = best
+                best = s
+                bestId = id
+            } else if (s > second) {
+                second = s
+            }
+        }
+        if (bestId < 0 || best < ANCHOR_SIM || best - second < ANCHOR_MARGIN) return null
+        return bestId to (anchors[bestId]?.second ?: "")
+    }
+
+    private fun centroidOf(vs: List<FloatArray>): FloatArray {
+        val dim = vs.first().size
+        val sum = FloatArray(dim)
+        for (v in vs) for (i in 0 until dim) sum[i] += v[i]
+        return normalize(sum)
     }
 
     /**
