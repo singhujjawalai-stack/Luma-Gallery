@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.db.FaceEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
 import com.ujjaw.lumagallery.util.decodeScaled
@@ -112,7 +113,10 @@ object FaceBitmapCache {
 
     private fun cropFace(context: Context, face: FaceEntity): Bitmap? {
         return try {
-            val src = decodeScaled(context, Uri.parse(face.mediaUri), 512) ?: return null
+            // Faces can store an older, volume-less URI; prefer the live item and
+            // normalize otherwise so the decoder can still open the photo.
+            val uri = Uri.parse(MediaLib.find(face.mediaUri)?.uri ?: MediaLib.norm(face.mediaUri))
+            val src = decodeScaled(context, uri, 512) ?: return null
             val l = (face.l * src.width).toInt()
             val t = (face.t * src.height).toInt()
             val r = (face.r * src.width).toInt()
@@ -141,10 +145,33 @@ fun FaceAvatar(
     size: Dp,
     modifier: Modifier = Modifier
 ) {
+    FaceAvatar(listOfNotNull(face), size, modifier)
+}
+
+/**
+ * Avatar with fallbacks: a group's largest face can come from a photo the
+ * decoder cannot open (cloud-backed, corrupt or unsupported), which used to
+ * leave the card blank. Each candidate crop is tried in order until one loads.
+ */
+@Composable
+fun FaceAvatar(
+    faces: List<FaceEntity?>,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
-    var bmp by remember(face?.id, face?.mediaUri) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(face?.id, face?.mediaUri) {
-        bmp = face?.let { FaceBitmapCache.load(context, it) }
+    val candidates = faces.filterNotNull().distinctBy { it.id }
+    val key = candidates.joinToString("|") { it.id.toString() }
+    var bmp by remember(key) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(key) {
+        bmp = null
+        for (candidate in candidates) {
+            val loaded = FaceBitmapCache.load(context, candidate)
+            if (loaded != null) {
+                bmp = loaded
+                break
+            }
+        }
     }
     Box(
         modifier
@@ -182,16 +209,17 @@ fun FaceAvatar(
 fun PersonPickerSheet(
     title: String,
     persons: List<PersonEntity>,
-    repFaces: Map<Long, FaceEntity?>,
+    repFaces: Map<Long, List<FaceEntity>>,
     subtitle: String? = null,
     excludeIds: Set<Long> = emptySet(),
-    referenceFace: FaceEntity? = null,
+    referenceFaces: List<FaceEntity> = emptyList(),
     onSelect: (PersonEntity) -> Unit,
     onNewPerson: (() -> Unit)? = null,
     onNotAPerson: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    val referenceFace = referenceFaces.firstOrNull()
 
     val candidates = remember(persons, excludeIds, query, referenceFace) {
         persons.asSequence()
@@ -199,7 +227,7 @@ fun PersonPickerSheet(
             .filter { query.isBlank() || personLabel(it.name).contains(query, ignoreCase = true) }
             .sortedWith(
                 if (referenceFace != null) {
-                    compareByDescending { p -> faceSimilarity(repFaces[p.id], referenceFace) }
+                    compareByDescending { p -> faceSimilarity(repFaces[p.id]?.firstOrNull(), referenceFace) }
                 } else {
                     compareByDescending { it.count }
                 }
@@ -220,7 +248,7 @@ fun PersonPickerSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (referenceFace != null) {
-                    FaceAvatar(referenceFace, 46.dp)
+                    FaceAvatar(referenceFaces, 46.dp)
                     Spacer(Modifier.width(12.dp))
                 }
                 Text(
@@ -284,7 +312,7 @@ fun PersonPickerSheet(
                                 .clickable { onSelect(p) }
                                 .padding(vertical = 4.dp)
                         ) {
-                            FaceAvatar(repFaces[p.id], 70.dp)
+                            FaceAvatar(repFaces[p.id].orEmpty(), 70.dp)
                             Text(
                                 personLabel(p.name),
                                 color = Color.White,
@@ -330,7 +358,7 @@ fun PersonPickerSheet(
 @Composable
 fun NamePersonSheet(
     person: PersonEntity,
-    repFace: FaceEntity?,
+    faces: List<FaceEntity>,
     suggestions: List<String> = emptyList(),
     onSave: (String) -> Unit,
     onMerge: () -> Unit,
@@ -352,7 +380,7 @@ fun NamePersonSheet(
                 .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            FaceAvatar(repFace, 112.dp)
+            FaceAvatar(faces, 112.dp)
             Text(
                 "Who is this?",
                 color = Color.White,
@@ -423,7 +451,7 @@ fun NamePersonSheet(
 @Composable
 fun PersonActionsSheet(
     person: PersonEntity,
-    repFace: FaceEntity?,
+    faces: List<FaceEntity>,
     onOpen: (() -> Unit)? = null,
     onRename: () -> Unit,
     onMerge: () -> Unit,
@@ -442,7 +470,7 @@ fun PersonActionsSheet(
                 .padding(bottom = 28.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FaceAvatar(repFace, 56.dp)
+                FaceAvatar(faces, 56.dp)
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(
                         personLabel(person.name),

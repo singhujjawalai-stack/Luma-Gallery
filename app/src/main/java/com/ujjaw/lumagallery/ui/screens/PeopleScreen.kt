@@ -116,10 +116,10 @@ fun PeopleScreen(nav: NavHostController) {
         }
     }
 
-    val repFaces = remember(faces) {
-        faces.groupBy { it.personId }
-            .mapValues { (_, fs) -> fs.maxByOrNull { (it.r - it.l) * (it.b - it.t) } }
+    val liveUris = remember(MediaLib.items) {
+        MediaLib.items.map { MediaLib.norm(it.uri) }.toSet()
     }
+    val repFaces = remember(faces, liveUris) { repFacesByPerson(faces, liveUris) }
 
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -352,7 +352,7 @@ fun PeopleScreen(nav: NavHostController) {
                     gridItems(named, key = { it.id }) { person ->
                         PersonCard(
                             person = person,
-                            repFace = repFaces[person.id],
+                            faces = repFaces[person.id].orEmpty(),
                             onClick = { nav.navigate("person/${person.id}") },
                             onLongClick = { actions = person }
                         )
@@ -370,7 +370,7 @@ fun PeopleScreen(nav: NavHostController) {
                     gridItems(unnamedVisible, key = { it.id }) { person ->
                         PersonCard(
                             person = person,
-                            repFace = repFaces[person.id],
+                            faces = repFaces[person.id].orEmpty(),
                             onClick = { nav.navigate("person/${person.id}") },
                             onLongClick = { actions = person }
                         )
@@ -413,7 +413,7 @@ fun PeopleScreen(nav: NavHostController) {
                     gridItems(results, key = { it.id }) { person ->
                         PersonCard(
                             person = person,
-                            repFace = repFaces[person.id],
+                            faces = repFaces[person.id].orEmpty(),
                             onClick = { nav.navigate("person/${person.id}") },
                             onLongClick = { actions = person }
                         )
@@ -428,7 +428,7 @@ fun PeopleScreen(nav: NavHostController) {
     naming?.let { person ->
         NamePersonSheet(
             person = person,
-            repFace = repFaces[person.id],
+            faces = repFaces[person.id].orEmpty(),
             suggestions = knownNames,
             onSave = { name ->
                 rememberName(name)
@@ -452,7 +452,7 @@ fun PeopleScreen(nav: NavHostController) {
     actions?.let { person ->
         PersonActionsSheet(
             person = person,
-            repFace = repFaces[person.id],
+            faces = repFaces[person.id].orEmpty(),
             onOpen = {
                 actions = null
                 nav.navigate("person/${person.id}")
@@ -481,7 +481,7 @@ fun PeopleScreen(nav: NavHostController) {
             persons = persons,
             repFaces = repFaces,
             excludeIds = setOf(source.id),
-            referenceFace = repFaces[source.id],
+            referenceFaces = repFaces[source.id].orEmpty(),
             onSelect = { target ->
                 merging = null
                 mergeGroup(source, target)
@@ -515,11 +515,29 @@ fun PeopleScreen(nav: NavHostController) {
     }
 }
 
+/**
+ * A few candidate faces per person. Faces from photos that still exist come
+ * first, so a deleted or cloud-only image can never leave a person with a blank
+ * avatar; ties (and the fallback order) go to the largest face.
+ */
+private fun repFacesByPerson(
+    faces: List<FaceEntity>,
+    liveUris: Set<String> = emptySet()
+): Map<Long, List<FaceEntity>> =
+    faces.groupBy { it.personId }.mapValues { (_, fs) ->
+        fs.sortedWith(
+            compareByDescending<FaceEntity> { MediaLib.norm(it.mediaUri) in liveUris }
+                .thenByDescending { (it.r - it.l) * (it.b - it.t) }
+        )
+            .distinctBy { MediaLib.norm(it.mediaUri) }
+            .take(6)
+    }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PersonCard(
     person: PersonEntity,
-    repFace: FaceEntity?,
+    faces: List<FaceEntity>,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -529,7 +547,7 @@ private fun PersonCard(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        FaceAvatar(repFace, 92.dp)
+        FaceAvatar(faces, 92.dp)
         Text(
             personLabel(person.name),
             color = if (named) Color.White else Color(0xFFB8BCCC),
@@ -552,7 +570,7 @@ private fun PersonCard(
 private fun NeedsNameRow(
     groups: List<PersonEntity>,
     totalGroups: Int,
-    repFaces: Map<Long, FaceEntity?>,
+    repFaces: Map<Long, List<FaceEntity>>,
     onPick: (PersonEntity) -> Unit
 ) {
     Column {
@@ -578,7 +596,7 @@ private fun NeedsNameRow(
                         .clickable { onPick(p) },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    FaceAvatar(repFaces[p.id], 78.dp)
+                    FaceAvatar(repFaces[p.id].orEmpty(), 78.dp)
                     Text(
                         "${p.count} photo${if (p.count == 1) "" else "s"}",
                         color = Color(0xFF777C8C),
@@ -626,11 +644,18 @@ fun PersonScreen(nav: NavHostController, id: Long) {
     val faces by AppDb.db.faceDao().forPerson(id).collectAsState(initial = emptyList())
 
     val person = persons.firstOrNull { it.id == id }
-    val repFaces = remember(allFaces) {
-        allFaces.groupBy { it.personId }
-            .mapValues { (_, fs) -> fs.maxByOrNull { (it.r - it.l) * (it.b - it.t) } }
+    val liveUris = remember(MediaLib.items) {
+        MediaLib.items.map { MediaLib.norm(it.uri) }.toSet()
     }
-    val rep = remember(faces) { faces.maxByOrNull { (it.r - it.l) * (it.b - it.t) } }
+    val repFaces = remember(allFaces, liveUris) { repFacesByPerson(allFaces, liveUris) }
+    val rep = remember(faces, liveUris) {
+        faces.sortedWith(
+            compareByDescending<FaceEntity> { MediaLib.norm(it.mediaUri) in liveUris }
+                .thenByDescending { (it.r - it.l) * (it.b - it.t) }
+        )
+            .distinctBy { MediaLib.norm(it.mediaUri) }
+            .take(6)
+    }
 
     var naming by remember { mutableStateOf(false) }
     var merging by remember { mutableStateOf(false) }
@@ -674,6 +699,12 @@ fun PersonScreen(nav: NavHostController, id: Long) {
         .distinctBy { it.uri }
         .sortedByDescending { it.dateTaken }
 
+    // Faces whose photo was deleted can no longer be reviewed (their crops cannot
+    // be decoded), so keep them out of the strip instead of showing empty circles.
+    val reviewFaces = remember(faces) {
+        faces.filter { MediaLib.find(it.mediaUri) != null }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -716,7 +747,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             }
         }
 
-        if (faces.isNotEmpty()) {
+        if (reviewFaces.isNotEmpty()) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -731,7 +762,8 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                 )
                 TextButton(onClick = { showFaces = !showFaces }) {
                     Text(
-                        if (showFaces) "Hide" else "Review ${faces.size} face${if (faces.size == 1) "" else "s"}",
+                        if (showFaces) "Hide"
+                        else "Review ${reviewFaces.size} face${if (reviewFaces.size == 1) "" else "s"}",
                         color = PeopleAccent,
                         fontSize = 13.sp
                     )
@@ -742,7 +774,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                     contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    rowItems(faces, key = { it.id }) { f ->
+                    rowItems(reviewFaces, key = { it.id }) { f ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             FaceAvatar(
                                 face = f,
@@ -781,7 +813,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
     if (naming) {
         NamePersonSheet(
             person = person,
-            repFace = rep,
+            faces = rep,
             suggestions = knownNames,
             onSave = { name ->
                 rememberName(name)
@@ -809,7 +841,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             persons = persons,
             repFaces = repFaces,
             excludeIds = setOf(person.id),
-            referenceFace = rep,
+            referenceFaces = rep,
             onSelect = { target ->
                 merging = false
                 scope.launch {
@@ -830,7 +862,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             persons = persons,
             repFaces = repFaces,
             excludeIds = setOf(person.id),
-            referenceFace = face,
+            referenceFaces = listOf(face),
             onSelect = { target ->
                 correcting = null
                 scope.launch {
