@@ -94,6 +94,14 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
             emptyList()
         }
 
+        // Photos that were permanently deleted should stop counting toward a
+        // group's "N photos" and stop feeding clustering. Trashed photos still
+        // exist in MediaStore, so their faces survive a restore.
+        val present = (MediaLib.allItems + MediaLib.trashed)
+            .map { MediaLib.norm(it.uri) }
+            .toSet()
+        pruneMissingFaces(db, present)
+
         val prefs = ctx.getSharedPreferences("luma", Context.MODE_PRIVATE)
         val regroup = prefs.getBoolean(REGROUP_PREF, false)
         if (regroup) prefs.edit().putBoolean(REGROUP_PREF, false).apply()
@@ -488,6 +496,30 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
             out[i] = rootToNew.getOrPut(r) { next++ }
         }
         return out
+    }
+
+    /**
+     * Drops face rows whose photo is gone from MediaStore, then refreshes the
+     * group counts. Guarded on purpose: a failed or partial MediaStore read
+     * also looks like "everything vanished", so nothing is deleted when the
+     * library is tiny or when most faces would disappear at once.
+     */
+    private suspend fun pruneMissingFaces(db: AppDatabase, present: Set<String>) {
+        if (present.size < 50) return
+        val faces = db.faceDao().allOnce()
+        if (faces.isEmpty()) return
+        val missing = faces.filter { MediaLib.norm(it.mediaUri) !in present }
+        if (missing.size > faces.size / 3) {
+            android.util.Log.d(
+                "FaceIndexWorker",
+                "skip prune: ${missing.size}/${faces.size} faces look missing"
+            )
+            return
+        }
+        if (missing.isEmpty()) return
+        android.util.Log.d("FaceIndexWorker", "pruned ${missing.size} faces for deleted photos")
+        missing.forEach { db.faceDao().deleteFace(it.id) }
+        refreshPeople(db)
     }
 
     /** Recompute photo counts and avatar faces; drop empty groups. */

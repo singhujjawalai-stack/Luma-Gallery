@@ -66,6 +66,7 @@ import com.ujjaw.lumagallery.data.db.PersonEntity
 import com.ujjaw.lumagallery.ui.ViewerSession
 import com.ujjaw.lumagallery.ui.components.AddFacesSheet
 import com.ujjaw.lumagallery.ui.components.AvatarEditorSheet
+import com.ujjaw.lumagallery.ui.components.AvatarStore
 import com.ujjaw.lumagallery.ui.components.FaceAvatar
 import com.ujjaw.lumagallery.ui.components.MediaGrid
 import com.ujjaw.lumagallery.ui.components.NamePersonSheet
@@ -163,6 +164,7 @@ fun PeopleScreen(nav: NavHostController) {
         val p = AppDb.db.personDao().byId(pid) ?: return
         if (fs.isEmpty()) {
             AppDb.db.personDao().delete(pid)
+            AvatarStore.delete(p.avatarPath)
         } else {
             val best = fs.maxByOrNull { (it.r - it.l) * (it.b - it.t) } ?: fs.first()
             AppDb.db.personDao().update(
@@ -179,6 +181,7 @@ fun PeopleScreen(nav: NavHostController) {
         scope.launch {
             AppDb.db.faceDao().moveFaces(source.id, target.id)
             AppDb.db.personDao().delete(source.id)
+            AvatarStore.delete(source.avatarPath)
             refreshPerson(target.id)
         }
     }
@@ -187,6 +190,7 @@ fun PeopleScreen(nav: NavHostController) {
         scope.launch {
             AppDb.db.faceDao().deleteForPerson(person.id)
             AppDb.db.personDao().delete(person.id)
+            AvatarStore.delete(person.avatarPath)
         }
     }
 
@@ -717,6 +721,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
         val p = AppDb.db.personDao().byId(pid) ?: return
         if (fs.isEmpty()) {
             AppDb.db.personDao().delete(pid)
+            AvatarStore.delete(p.avatarPath)
         } else {
             val best = fs.maxByOrNull { (it.r - it.l) * (it.b - it.t) } ?: fs.first()
             AppDb.db.personDao().update(
@@ -961,6 +966,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                 scope.launch {
                     AppDb.db.faceDao().moveFaces(person.id, target.id)
                     AppDb.db.personDao().delete(person.id)
+                    AvatarStore.delete(person.avatarPath)
                     recount(target.id)
                     nav.popBackStack()
                 }
@@ -1032,6 +1038,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                     scope.launch {
                         AppDb.db.faceDao().deleteForPerson(person.id)
                         AppDb.db.personDao().delete(person.id)
+                        AvatarStore.delete(person.avatarPath)
                         nav.popBackStack()
                     }
                 }) { Text("Remove", color = PeopleDanger) }
