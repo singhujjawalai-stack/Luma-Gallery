@@ -20,11 +20,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Rotate90DegreesCcw
 import androidx.compose.material3.Button
@@ -186,6 +189,7 @@ fun AvatarEditorSheet(
                 val from = source!!
                 CropEditor(
                     source = from,
+                    fallbackSource = person.avatarPath.takeIf { it.isNotBlank() && it != from },
                     saving = saving,
                     onCancel = { source = null },
                     onSave = { bitmap ->
@@ -194,11 +198,12 @@ fun AvatarEditorSheet(
                             val path = AvatarStore.save(context, person.id, bitmap)
                             saving = false
                             if (path != null) {
-                                // The saved name is stable, so on a re-edit the old
-                                // path *is* the file we just wrote — deleting it
-                                // would erase the new cover.
                                 if (path != person.avatarPath) AvatarStore.delete(person.avatarPath)
-                                onSaved(path, from)
+                                // Reopen a gallery photo next time, but if we were
+                                // editing the saved cover itself, point at the new
+                                // file — the old one has just been deleted.
+                                val nextSource = if (from.startsWith("content://")) from else path
+                                onSaved(path, nextSource)
                             }
                             source = null
                         }
@@ -212,6 +217,7 @@ fun AvatarEditorSheet(
 @Composable
 private fun CropEditor(
     source: String,
+    fallbackSource: String?,
     saving: Boolean,
     onCancel: () -> Unit,
     onSave: (Bitmap) -> Unit
@@ -223,15 +229,18 @@ private fun CropEditor(
     var scale by remember(source) { mutableFloatStateOf(1f) }
     var offset by remember(source) { mutableStateOf(Offset.Zero) }
     var canvasPx by remember { mutableFloatStateOf(0f) }
+    var failed by remember(source) { mutableStateOf(false) }
 
     LaunchedEffect(source) {
-        original = withContext(Dispatchers.IO) {
+        suspend fun load(path: String): Bitmap? = withContext(Dispatchers.IO) {
             // Existing covers are reopened from their saved file (a plain path);
             // freshly picked photos come from MediaStore (a content URI).
-            val isFile = !source.startsWith("content://") && !source.startsWith("file://")
-            if (isFile) runCatching { BitmapFactory.decodeFile(source) }.getOrNull()
-            else decodeScaled(context, Uri.parse(source), 1600)
+            val isFile = !path.startsWith("content://") && !path.startsWith("file://")
+            if (isFile) runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+            else decodeScaled(context, Uri.parse(path), 1600)
         }
+        original = load(source) ?: fallbackSource?.let { load(it) }
+        failed = original == null
     }
     LaunchedEffect(original, rotation) {
         val src = original ?: return@LaunchedEffect
@@ -256,6 +265,7 @@ private fun CropEditor(
     Column(
         Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -271,6 +281,9 @@ private fun CropEditor(
         val bmp = rotated
         Box(
             Modifier
+                // Cap the square so it fits the sheet in landscape too and the
+                // rotate/save buttons stay reachable.
+                .sizeIn(maxWidth = 380.dp)
                 .fillMaxWidth()
                 .padding(top = 12.dp)
                 .aspectRatio(1f)
@@ -278,7 +291,14 @@ private fun CropEditor(
                 .background(Color(0xFF23232E)),
             contentAlignment = Alignment.Center
         ) {
-            if (bmp == null) {
+            if (bmp == null && failed) {
+                Text(
+                    "Couldn't open this photo. Pick another one.",
+                    color = SheetMuted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(24.dp)
+                )
+            } else if (bmp == null) {
                 CircularProgressIndicator(color = PeopleAccent)
             } else {
                 Image(

@@ -195,18 +195,7 @@ fun PeopleScreen(nav: NavHostController) {
         }
     }
 
-    /**
-     * What "Edit cover photo" should reopen: the original gallery photo when it
-     * is still on the device, otherwise the saved cover file. Null only if the
-     * person has no custom cover at all.
-     */
-    fun coverEditSource(person: PersonEntity): String? {
-        val original = person.avatarSourceUri
-        val originalOk = original.isNotBlank() &&
-            (!original.startsWith("content://") || MediaLib.find(original) != null)
-        if (originalOk) return original
-        return person.avatarPath.ifBlank { null }
-    }
+
 
     val subtitle = when {
         running && total > 0 -> "Scanning $done of $total photos…"
@@ -533,7 +522,7 @@ fun PeopleScreen(nav: NavHostController) {
         AvatarEditorSheet(
             person = person,
             faces = faces.filter { it.personId == person.id },
-            initialSource = if (avatarEditingExisting) coverEditSource(person) else null,
+            initialSource = if (avatarEditingExisting) coverEditSourceOf(person) else null,
             onSaved = { path, sourceUri ->
                 avatarEditing = null
                 avatarEditingExisting = false
@@ -962,12 +951,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
         AvatarEditorSheet(
             person = person,
             faces = faces,
-            initialSource = if (avatarEditingExisting) {
-                val original = person.avatarSourceUri
-                val originalOk = original.isNotBlank() &&
-                    (!original.startsWith("content://") || MediaLib.find(original) != null)
-                if (originalOk) original else person.avatarPath.ifBlank { null }
-            } else null,
+            initialSource = if (avatarEditingExisting) coverEditSourceOf(person) else null,
             onSaved = { path, sourceUri ->
                 avatarEditing = false
                 avatarEditingExisting = false
@@ -1098,4 +1082,22 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             }
         )
     }
+}
+
+/**
+ * What "Edit cover photo" should reopen: the original gallery photo while it is
+ * still on the device, else the saved cover file while it exists, else nothing
+ * (the person has no usable custom cover).
+ */
+private fun coverEditSourceOf(person: PersonEntity): String? {
+    val original = person.avatarSourceUri
+    if (original.isNotBlank()) {
+        val usable = if (original.startsWith("content://")) {
+            MediaLib.find(original) != null
+        } else {
+            java.io.File(original).exists()
+        }
+        if (usable) return original
+    }
+    return person.avatarPath.takeIf { it.isNotBlank() && java.io.File(it).exists() }
 }
