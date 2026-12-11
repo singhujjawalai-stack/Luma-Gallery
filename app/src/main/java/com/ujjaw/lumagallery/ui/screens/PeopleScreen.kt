@@ -474,13 +474,11 @@ fun PeopleScreen(nav: NavHostController) {
                 avatarEditingExisting = false
                 avatarEditing = person
             },
-            onEditPhoto = if (person.avatarPath.isNotBlank()) {
-                {
-                    actions = null
-                    avatarEditingExisting = true
-                    avatarEditing = person
-                }
-            } else null,
+            onEditPhoto = {
+                actions = null
+                avatarEditingExisting = true
+                avatarEditing = person
+            },
             onAddFaces = {
                 actions = null
                 addingFaces = person
@@ -920,13 +918,11 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                 avatarEditingExisting = false
                 avatarEditing = true
             },
-            onEditPhoto = if (person.avatarPath.isNotBlank()) {
-                {
-                    personActions = false
-                    avatarEditingExisting = true
-                    avatarEditing = true
-                }
-            } else null,
+            onEditPhoto = {
+                personActions = false
+                avatarEditingExisting = true
+                avatarEditing = true
+            },
             onAddFaces = {
                 personActions = false
                 addingFaces = true
