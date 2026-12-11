@@ -1,6 +1,7 @@
 package com.ujjaw.lumagallery.data.db
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
@@ -40,7 +41,12 @@ data class PersonEntity(
     val name: String,
     val centroid: Long,
     val count: Int,
-    val coverUri: String?
+    val coverUri: String?,
+    /**
+     * Absolute path of a locally saved avatar image (chosen from this person's
+     * photos and cropped by the user). Empty means "use a face crop".
+     */
+    @ColumnInfo(defaultValue = "") val avatarPath: String = ""
 )
 
 @Entity(tableName = "content_index")
@@ -236,7 +242,7 @@ interface ScannedDao {
 
 @Database(
     entities = [FavoriteEntity::class, HiddenFolderEntity::class, HiddenItemEntity::class, PersonEntity::class, FaceEntity::class, ContentEntity::class, ScannedEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -287,10 +293,16 @@ object AppDb {
         }
     }
 
+    private val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `persons` ADD COLUMN `avatarPath` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     fun init(context: Context) {
         if (!::db.isInitialized) {
             db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "luma.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .fallbackToDestructiveMigration()
                 .build()
         }

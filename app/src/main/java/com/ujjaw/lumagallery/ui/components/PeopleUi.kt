@@ -2,6 +2,7 @@ package com.ujjaw.lumagallery.ui.components
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -29,9 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonOff
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -71,6 +74,8 @@ import com.ujjaw.lumagallery.util.similarity
 import com.ujjaw.lumagallery.util.toFloats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.max
 
 val PeopleAccent = Color(0xFF82B1FF)
@@ -138,6 +143,46 @@ object FaceBitmapCache {
     }
 }
 
+/**
+ * Custom group avatars live in the app's own storage, so choosing or cropping one
+ * never modifies the original photo. A missing file simply falls back to a face
+ * crop.
+ */
+object AvatarStore {
+    private val cache = LruCache<String, Bitmap>(24)
+
+    fun load(path: String?): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        cache.get(path)?.let { return it }
+        val bmp = try {
+            BitmapFactory.decodeFile(path)
+        } catch (e: Exception) {
+            null
+        }
+        if (bmp != null) cache.put(path, bmp)
+        return bmp
+    }
+
+    suspend fun save(context: Context, personId: Long, bitmap: Bitmap): String? =
+        withContext(Dispatchers.IO) {
+            try {
+                val dir = File(context.filesDir, "person_avatars").apply { mkdirs() }
+                val file = File(dir, "person_$personId.jpg")
+                FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+                cache.put(file.absolutePath, bitmap)
+                file.absolutePath
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+    fun delete(path: String?) {
+        if (path.isNullOrBlank()) return
+        cache.remove(path)
+        runCatching { File(path).delete() }
+    }
+}
+
 /** Circular avatar built from an actual face crop (never the whole photo). */
 @Composable
 fun FaceAvatar(
@@ -152,19 +197,22 @@ fun FaceAvatar(
  * Avatar with fallbacks: a group's largest face can come from a photo the
  * decoder cannot open (cloud-backed, corrupt or unsupported), which used to
  * leave the card blank. Each candidate crop is tried in order until one loads.
+ * When [customPath] is set, that saved image wins over the face crops.
  */
 @Composable
 fun FaceAvatar(
     faces: List<FaceEntity?>,
     size: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    customPath: String? = null
 ) {
     val context = LocalContext.current
     val candidates = faces.filterNotNull().distinctBy { it.id }
     val key = candidates.joinToString("|") { it.id.toString() }
-    var bmp by remember(key) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(key) {
-        bmp = null
+    var bmp by remember(key, customPath) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(key, customPath) {
+        bmp = withContext(Dispatchers.IO) { AvatarStore.load(customPath) }
+        if (bmp != null) return@LaunchedEffect
         for (candidate in candidates) {
             val loaded = FaceBitmapCache.load(context, candidate)
             if (loaded != null) {
@@ -199,6 +247,17 @@ fun FaceAvatar(
     }
 }
 
+/** A person's chosen photo when set, otherwise the best available face crop. */
+@Composable
+fun PersonAvatar(
+    person: PersonEntity,
+    faces: List<FaceEntity?>,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    FaceAvatar(faces, size, modifier, person.avatarPath)
+}
+
 /**
  * Visual person chooser. Instead of a text list of "Person 1…Person 350", this
  * shows the faces themselves, optionally ordered by similarity to the face being
@@ -216,6 +275,7 @@ fun PersonPickerSheet(
     onSelect: (PersonEntity) -> Unit,
     onNewPerson: (() -> Unit)? = null,
     onNotAPerson: (() -> Unit)? = null,
+    onRemoveFromPerson: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -312,7 +372,7 @@ fun PersonPickerSheet(
                                 .clickable { onSelect(p) }
                                 .padding(vertical = 4.dp)
                         ) {
-                            FaceAvatar(repFaces[p.id].orEmpty(), 70.dp)
+                            PersonAvatar(p, repFaces[p.id].orEmpty(), 70.dp)
                             Text(
                                 personLabel(p.name),
                                 color = Color.White,
@@ -328,7 +388,7 @@ fun PersonPickerSheet(
                 }
             }
 
-            if (onNewPerson != null || onNotAPerson != null) {
+            if (onNewPerson != null || onNotAPerson != null || onRemoveFromPerson != null) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -341,10 +401,16 @@ fun PersonPickerSheet(
                             Text("New person", color = PeopleAccent, fontSize = 13.sp)
                         }
                     }
+                    if (onRemoveFromPerson != null) {
+                        TextButton(onClick = onRemoveFromPerson) {
+                            Icon(Icons.Filled.PersonOff, null, tint = PeopleAccent, modifier = Modifier.size(18.dp))
+                            Text("Remove", color = PeopleAccent, fontSize = 13.sp)
+                        }
+                    }
                     if (onNotAPerson != null) {
                         TextButton(onClick = onNotAPerson) {
-                            Icon(Icons.Filled.PersonOff, null, tint = PeopleDanger, modifier = Modifier.size(18.dp))
-                            Text("Not a person", color = PeopleDanger, fontSize = 13.sp)
+                            Icon(Icons.Filled.Face, null, tint = PeopleDanger, modifier = Modifier.size(18.dp))
+                            Text("Not a face", color = PeopleDanger, fontSize = 13.sp)
                         }
                     }
                 }
@@ -380,7 +446,7 @@ fun NamePersonSheet(
                 .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            FaceAvatar(faces, 112.dp)
+            PersonAvatar(person, faces, 112.dp)
             Text(
                 "Who is this?",
                 color = Color.White,
@@ -456,6 +522,8 @@ fun PersonActionsSheet(
     onRename: () -> Unit,
     onMerge: () -> Unit,
     onRemove: () -> Unit,
+    onChangePhoto: (() -> Unit)? = null,
+    onAddFaces: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
@@ -470,7 +538,7 @@ fun PersonActionsSheet(
                 .padding(bottom = 28.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FaceAvatar(faces, 56.dp)
+                PersonAvatar(person, faces, 56.dp)
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(
                         personLabel(person.name),
@@ -484,6 +552,12 @@ fun PersonActionsSheet(
             Spacer(Modifier.height(12.dp))
             if (onOpen != null) {
                 PeopleActionRow(Icons.Filled.Person, "Open photos", onClick = onOpen)
+            }
+            if (onChangePhoto != null) {
+                PeopleActionRow(Icons.Filled.PhotoCamera, "Change group photo", onClick = onChangePhoto)
+            }
+            if (onAddFaces != null) {
+                PeopleActionRow(Icons.Filled.Face, "Add faces to this person", onClick = onAddFaces)
             }
             PeopleActionRow(
                 Icons.Filled.Edit,

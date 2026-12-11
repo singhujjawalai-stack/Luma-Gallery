@@ -50,6 +50,7 @@ fun FavoritesScreen(nav: NavHostController) {
                     ViewerSession.items.addAll(items)
                     nav.navigate("viewer/$idx")
                 },
+                onEdit = { item -> nav.navigate("editor/${item.id}") },
                 modifier = Modifier.weight(1f)
             )
         }

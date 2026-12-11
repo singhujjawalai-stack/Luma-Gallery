@@ -64,6 +64,8 @@ import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.FaceEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
 import com.ujjaw.lumagallery.ui.ViewerSession
+import com.ujjaw.lumagallery.ui.components.AddFacesSheet
+import com.ujjaw.lumagallery.ui.components.AvatarEditorSheet
 import com.ujjaw.lumagallery.ui.components.FaceAvatar
 import com.ujjaw.lumagallery.ui.components.MediaGrid
 import com.ujjaw.lumagallery.ui.components.NamePersonSheet
@@ -71,6 +73,7 @@ import com.ujjaw.lumagallery.ui.components.PeopleAccent
 import com.ujjaw.lumagallery.ui.components.PeopleDanger
 import com.ujjaw.lumagallery.ui.components.PeopleSectionHeader
 import com.ujjaw.lumagallery.ui.components.PersonActionsSheet
+import com.ujjaw.lumagallery.ui.components.PersonAvatar
 import com.ujjaw.lumagallery.ui.components.PersonPickerSheet
 import com.ujjaw.lumagallery.ui.components.isNamedPerson
 import com.ujjaw.lumagallery.ui.components.personLabel
@@ -129,6 +132,8 @@ fun PeopleScreen(nav: NavHostController) {
     var actions by remember { mutableStateOf<PersonEntity?>(null) }
     var merging by remember { mutableStateOf<PersonEntity?>(null) }
     var removing by remember { mutableStateOf<PersonEntity?>(null) }
+    var avatarEditing by remember { mutableStateOf<PersonEntity?>(null) }
+    var addingFaces by remember { mutableStateOf<PersonEntity?>(null) }
 
     val named = remember(persons) {
         persons.filter { isNamedPerson(it.name) }
@@ -457,6 +462,14 @@ fun PeopleScreen(nav: NavHostController) {
                 actions = null
                 nav.navigate("person/${person.id}")
             },
+            onChangePhoto = {
+                actions = null
+                avatarEditing = person
+            },
+            onAddFaces = {
+                actions = null
+                addingFaces = person
+            },
             onRename = {
                 actions = null
                 naming = person
@@ -487,6 +500,39 @@ fun PeopleScreen(nav: NavHostController) {
                 mergeGroup(source, target)
             },
             onDismiss = { merging = null }
+        )
+    }
+
+    avatarEditing?.let { person ->
+        AvatarEditorSheet(
+            person = person,
+            faces = faces.filter { it.personId == person.id },
+            onSaved = { path ->
+                avatarEditing = null
+                scope.launch {
+                    val fresh = AppDb.db.personDao().byId(person.id) ?: return@launch
+                    AppDb.db.personDao().update(fresh.copy(avatarPath = path))
+                }
+            },
+            onDismiss = { avatarEditing = null }
+        )
+    }
+
+    addingFaces?.let { person ->
+        AddFacesSheet(
+            person = person,
+            persons = persons,
+            allFaces = faces,
+            onAdd = { picked ->
+                addingFaces = null
+                scope.launch {
+                    val sources = picked.map { it.personId }.distinct()
+                    picked.forEach { AppDb.db.faceDao().reassign(it.id, person.id) }
+                    refreshPerson(person.id)
+                    sources.filter { it != person.id }.forEach { refreshPerson(it) }
+                }
+            },
+            onDismiss = { addingFaces = null }
         )
     }
 
@@ -547,7 +593,7 @@ private fun PersonCard(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        FaceAvatar(faces, 92.dp)
+        PersonAvatar(person, faces, 92.dp)
         Text(
             personLabel(person.name),
             color = if (named) Color.White else Color(0xFFB8BCCC),
@@ -596,7 +642,7 @@ private fun NeedsNameRow(
                         .clickable { onPick(p) },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    FaceAvatar(repFaces[p.id].orEmpty(), 78.dp)
+                    PersonAvatar(p, repFaces[p.id].orEmpty(), 78.dp)
                     Text(
                         "${p.count} photo${if (p.count == 1) "" else "s"}",
                         color = Color(0xFF777C8C),
@@ -660,6 +706,9 @@ fun PersonScreen(nav: NavHostController, id: Long) {
     var naming by remember { mutableStateOf(false) }
     var merging by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    var avatarEditing by remember { mutableStateOf(false) }
+    var addingFaces by remember { mutableStateOf(false) }
+    var personActions by remember { mutableStateOf(false) }
     var showFaces by rememberSaveable { mutableStateOf(true) }
     var correcting by remember { mutableStateOf<FaceEntity?>(null) }
 
@@ -719,7 +768,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             IconButton(onClick = { nav.popBackStack() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
             }
-            FaceAvatar(rep, 38.dp)
+            PersonAvatar(person, rep, 38.dp)
             Column(
                 Modifier
                     .weight(1f)
@@ -744,6 +793,9 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             }
             IconButton(onClick = { naming = true }) {
                 Icon(Icons.Filled.Edit, "Rename", tint = Color.White)
+            }
+            IconButton(onClick = { personActions = true }) {
+                Icon(Icons.Filled.MoreVert, "More actions", tint = Color.White)
             }
         }
 
@@ -803,6 +855,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                     ViewerSession.items.addAll(media)
                     nav.navigate("viewer/$idx")
                 },
+                onEdit = { item -> nav.navigate("editor/${item.id}") },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -831,6 +884,67 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                 removing = true
             },
             onDismiss = { naming = false }
+        )
+    }
+
+    if (personActions) {
+        PersonActionsSheet(
+            person = person,
+            faces = rep,
+            onChangePhoto = {
+                personActions = false
+                avatarEditing = true
+            },
+            onAddFaces = {
+                personActions = false
+                addingFaces = true
+            },
+            onRename = {
+                personActions = false
+                naming = true
+            },
+            onMerge = {
+                personActions = false
+                merging = true
+            },
+            onRemove = {
+                personActions = false
+                removing = true
+            },
+            onDismiss = { personActions = false }
+        )
+    }
+
+    if (avatarEditing) {
+        AvatarEditorSheet(
+            person = person,
+            faces = faces,
+            onSaved = { path ->
+                avatarEditing = false
+                scope.launch {
+                    val fresh = AppDb.db.personDao().byId(person.id) ?: return@launch
+                    AppDb.db.personDao().update(fresh.copy(avatarPath = path))
+                }
+            },
+            onDismiss = { avatarEditing = false }
+        )
+    }
+
+    if (addingFaces) {
+        AddFacesSheet(
+            person = person,
+            persons = persons,
+            allFaces = allFaces,
+            onAdd = { picked ->
+                addingFaces = false
+                scope.launch {
+                    val sources = picked.map { it.personId }.distinct()
+                    picked.forEach { AppDb.db.faceDao().reassign(it.id, person.id) }
+                    recount(person.id)
+                    sources.filter { it != person.id }.forEach { recount(it) }
+                }
+            },
+            onDismiss = { addingFaces = false }
         )
     }
 
@@ -872,7 +986,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                     if (AppDb.db.personDao().byId(person.id) == null) nav.popBackStack()
                 }
             },
-            onNewPerson = {
+            onRemoveFromPerson = {
                 correcting = null
                 scope.launch {
                     val newId = AppDb.db.personDao().insert(

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import coil.compose.AsyncImage
 import com.ujjaw.lumagallery.data.MediaLib
+import com.ujjaw.lumagallery.ui.MemorySession
 import com.ujjaw.lumagallery.ui.ViewerSession
 import com.ujjaw.lumagallery.ui.components.MediaGrid
 import com.ujjaw.lumagallery.util.MemoryGroup
@@ -120,6 +121,7 @@ fun PhotosScreen(nav: NavHostController) {
                     ViewerSession.items.addAll(filtered)
                     nav.navigate("viewer/$idx")
                 },
+                onEdit = { item -> nav.navigate("editor/${item.id}") },
                 modifier = Modifier.weight(1f),
                 bottomPad = 96.dp
             )
@@ -149,9 +151,8 @@ private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostCont
                         .height(110.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
-                            ViewerSession.items.clear()
-                            ViewerSession.items.addAll(g.items)
-                            nav.navigate("viewer/0")
+                            MemorySession.set(g.title, g.subtitle, g.items)
+                            nav.navigate("memory")
                         }
                 ) {
                     AsyncImage(

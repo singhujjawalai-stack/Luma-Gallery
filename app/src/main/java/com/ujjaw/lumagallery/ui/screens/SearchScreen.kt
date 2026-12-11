@@ -214,6 +214,7 @@ fun SearchScreen(nav: NavHostController) {
                     ViewerSession.items.addAll(results)
                     nav.navigate("viewer/$idx")
                 },
+                onEdit = { item -> nav.navigate("editor/${item.id}") },
                 modifier = Modifier.weight(1f),
                 bottomPad = 96.dp
             )

@@ -13,6 +13,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -31,7 +33,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -95,13 +99,15 @@ fun buildEntries(items: List<MediaItem>): List<GridEntry> {
     return out
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MediaGrid(
     items: List<MediaItem>,
     onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
     bottomPad: Dp = 8.dp,
-    showDates: Boolean = true
+    showDates: Boolean = true,
+    onEdit: ((MediaItem) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -184,6 +190,13 @@ fun MediaGrid(
                         selecting = true
                         if (item.uri !in selected) selected.add(item.uri)
                     }) { Text("Select", color = Color(0xFF82B1FF)) }
+
+                    if (!item.isVideo && onEdit != null) {
+                        TextButton(onClick = {
+                            actionItem = null
+                            onEdit(item)
+                        }) { Text("Edit", color = Color.White) }
+                    }
 
                     TextButton(onClick = {
                         actionItem = null
@@ -311,64 +324,118 @@ fun MediaGrid(
         }
 
         if (selecting) {
-            Row(
+            val allFav = selected.isNotEmpty() && selected.all { it in favSet }
+            val allSelected = items.isNotEmpty() && items.all { it.uri in selected }
+            val singleItem = if (selected.size == 1) items.firstOrNull { it.uri == selected.first() } else null
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF16161E))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .background(Color(0xEE16161E))
             ) {
-                IconButton(onClick = {
-                    selecting = false
-                    selected.clear()
-                }) { Icon(Icons.Filled.Close, "Cancel selection", tint = Color.White) }
-                Text("${selected.size} selected", color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                IconButton(onClick = { shareSelected() }) {
-                    Icon(Icons.Filled.Share, "Share selected", tint = Color.White)
-                }
-                IconButton(onClick = {
-                    scope.launch {
-                        selected.forEach {
-                            AppDb.db.favoriteDao().add(FavoriteEntity(it))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = {
+                        selecting = false
+                        selected.clear()
+                    }) { Icon(Icons.Filled.Close, "Cancel selection", tint = Color.White) }
+                    Text(
+                        "${selected.size} selected",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        if (allSelected) {
+                            selected.clear()
+                        } else {
+                            selected.clear()
+                            items.forEach { selected.add(it.uri) }
                         }
-                        Toast.makeText(context, "Added to favorites", Toast.LENGTH_SHORT).show()
-                        selecting = false
-                        selected.clear()
+                    }) {
+                        Text(
+                            if (allSelected) "Clear" else "Select all",
+                            color = Color(0xFF82B1FF),
+                            fontSize = 13.sp
+                        )
                     }
-                }) { Icon(Icons.Filled.Favorite, "Favorite selected", tint = Color.White) }
-                IconButton(onClick = {
-                    scope.launch {
-                        selected.forEach { AppDb.db.hiddenItemDao().hide(HiddenItemEntity(it)) }
-                        MediaLib.refresh(context)
-                        Toast.makeText(context, "Hidden from gallery", Toast.LENGTH_SHORT).show()
-                        selecting = false
-                        selected.clear()
+                }
+                FlowRow(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(onClick = { shareSelected() }) {
+                        Icon(Icons.Filled.Share, "Share selected", tint = Color.White)
                     }
-                }) { Icon(Icons.Filled.VisibilityOff, "Hide selected", tint = Color.White) }
-                if (selected.size == 1 && items.firstOrNull { it.uri == selected.first() }?.isVideo == false) {
                     IconButton(onClick = {
                         scope.launch {
-                            val ok = applyWallpaper(context, android.net.Uri.parse(selected.first()), WallpaperManager.FLAG_SYSTEM)
+                            if (allFav) selected.forEach { AppDb.db.favoriteDao().remove(it) }
+                            else selected.forEach { AppDb.db.favoriteDao().add(FavoriteEntity(it)) }
                             Toast.makeText(
                                 context,
-                                if (ok) "Home wallpaper set" else "Couldn't set wallpaper",
+                                if (allFav) "Removed from favorites" else "Added to favorites",
                                 Toast.LENGTH_SHORT
                             ).show()
                             selecting = false
                             selected.clear()
                         }
-                    }) { Icon(Icons.Filled.Wallpaper, "Set wallpaper", tint = Color.White) }
-                }
-                IconButton(onClick = {
-                    val pi = MediaLib.trashRequest(context, selected.map { android.net.Uri.parse(it) })
-                    if (pi != null) {
-                        delLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                    } else {
-                        MediaLib.refresh(context)
+                    }) {
+                        Icon(
+                            if (allFav) Icons.Filled.FavoriteBorder else Icons.Filled.Favorite,
+                            if (allFav) "Remove from favorites" else "Add to favorites",
+                            tint = Color.White
+                        )
                     }
-                    selecting = false
-                    selected.clear()
-                }) { Icon(Icons.Filled.Delete, "Delete selected", tint = Color(0xFFFF5252)) }
+                    if (singleItem != null && !singleItem.isVideo && onEdit != null) {
+                        IconButton(onClick = {
+                            selecting = false
+                            selected.clear()
+                            onEdit(singleItem)
+                        }) { Icon(Icons.Filled.Edit, "Edit photo", tint = Color.White) }
+                    }
+                    if (singleItem != null && !singleItem.isVideo) {
+                        IconButton(onClick = {
+                            scope.launch {
+                                val ok = applyWallpaper(
+                                    context,
+                                    android.net.Uri.parse(singleItem.uri),
+                                    WallpaperManager.FLAG_SYSTEM
+                                )
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Home wallpaper set" else "Couldn't set wallpaper",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                selecting = false
+                                selected.clear()
+                            }
+                        }) { Icon(Icons.Filled.Wallpaper, "Set wallpaper", tint = Color.White) }
+                    }
+                    IconButton(onClick = {
+                        scope.launch {
+                            selected.forEach { AppDb.db.hiddenItemDao().hide(HiddenItemEntity(it)) }
+                            MediaLib.refresh(context)
+                            Toast.makeText(context, "Hidden from gallery", Toast.LENGTH_SHORT).show()
+                            selecting = false
+                            selected.clear()
+                        }
+                    }) { Icon(Icons.Filled.VisibilityOff, "Hide selected", tint = Color.White) }
+                    IconButton(onClick = {
+                        val pi = MediaLib.trashRequest(context, selected.map { android.net.Uri.parse(it) })
+                        if (pi != null) {
+                            delLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                        } else {
+                            MediaLib.refresh(context)
+                        }
+                        selecting = false
+                        selected.clear()
+                    }) { Icon(Icons.Filled.Delete, "Delete selected", tint = Color(0xFFFF5252)) }
+                }
             }
         }
     }
