@@ -46,7 +46,14 @@ data class PersonEntity(
      * Absolute path of a locally saved avatar image (chosen from this person's
      * photos and cropped by the user). Empty means "use a face crop".
      */
-    @ColumnInfo(defaultValue = "") val avatarPath: String = ""
+    @ColumnInfo(defaultValue = "") val avatarPath: String = "",
+    /**
+     * Where the current avatar came from: the gallery photo URI the user framed,
+     * or the saved avatar file when it was re-cropped from the previous cover.
+     * Lets "Edit cover photo" reopen the original instead of the flattened 512px
+     * copy. Empty for avatars saved before this was tracked.
+     */
+    @ColumnInfo(defaultValue = "") val avatarSourceUri: String = ""
 )
 
 @Entity(tableName = "content_index")
@@ -242,7 +249,7 @@ interface ScannedDao {
 
 @Database(
     entities = [FavoriteEntity::class, HiddenFolderEntity::class, HiddenItemEntity::class, PersonEntity::class, FaceEntity::class, ContentEntity::class, ScannedEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -299,10 +306,16 @@ object AppDb {
         }
     }
 
+    private val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `persons` ADD COLUMN `avatarSourceUri` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     fun init(context: Context) {
         if (!::db.isInitialized) {
             db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "luma.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigration()
                 .build()
         }

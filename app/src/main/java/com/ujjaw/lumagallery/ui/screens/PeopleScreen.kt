@@ -134,6 +134,7 @@ fun PeopleScreen(nav: NavHostController) {
     var merging by remember { mutableStateOf<PersonEntity?>(null) }
     var removing by remember { mutableStateOf<PersonEntity?>(null) }
     var avatarEditing by remember { mutableStateOf<PersonEntity?>(null) }
+    var avatarEditingExisting by remember { mutableStateOf(false) }
     var addingFaces by remember { mutableStateOf<PersonEntity?>(null) }
 
     val named = remember(persons) {
@@ -192,6 +193,19 @@ fun PeopleScreen(nav: NavHostController) {
             AppDb.db.personDao().delete(person.id)
             AvatarStore.delete(person.avatarPath)
         }
+    }
+
+    /**
+     * What "Edit cover photo" should reopen: the original gallery photo when it
+     * is still on the device, otherwise the saved cover file. Null only if the
+     * person has no custom cover at all.
+     */
+    fun coverEditSource(person: PersonEntity): String? {
+        val original = person.avatarSourceUri
+        val originalOk = original.isNotBlank() &&
+            (!original.startsWith("content://") || MediaLib.find(original) != null)
+        if (originalOk) return original
+        return person.avatarPath.ifBlank { null }
     }
 
     val subtitle = when {
@@ -468,8 +482,16 @@ fun PeopleScreen(nav: NavHostController) {
             },
             onChangePhoto = {
                 actions = null
+                avatarEditingExisting = false
                 avatarEditing = person
             },
+            onEditPhoto = if (person.avatarPath.isNotBlank()) {
+                {
+                    actions = null
+                    avatarEditingExisting = true
+                    avatarEditing = person
+                }
+            } else null,
             onAddFaces = {
                 actions = null
                 addingFaces = person
@@ -511,14 +533,21 @@ fun PeopleScreen(nav: NavHostController) {
         AvatarEditorSheet(
             person = person,
             faces = faces.filter { it.personId == person.id },
-            onSaved = { path ->
+            initialSource = if (avatarEditingExisting) coverEditSource(person) else null,
+            onSaved = { path, sourceUri ->
                 avatarEditing = null
+                avatarEditingExisting = false
                 scope.launch {
                     val fresh = AppDb.db.personDao().byId(person.id) ?: return@launch
-                    AppDb.db.personDao().update(fresh.copy(avatarPath = path))
+                    AppDb.db.personDao().update(
+                        fresh.copy(avatarPath = path, avatarSourceUri = sourceUri)
+                    )
                 }
             },
-            onDismiss = { avatarEditing = null }
+            onDismiss = {
+                avatarEditing = null
+                avatarEditingExisting = false
+            }
         )
     }
 
@@ -711,6 +740,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
     var merging by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var avatarEditing by remember { mutableStateOf(false) }
+    var avatarEditingExisting by remember { mutableStateOf(false) }
     var addingFaces by remember { mutableStateOf(false) }
     var personActions by remember { mutableStateOf(false) }
     var showFaces by rememberSaveable { mutableStateOf(true) }
@@ -898,8 +928,16 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             faces = rep,
             onChangePhoto = {
                 personActions = false
+                avatarEditingExisting = false
                 avatarEditing = true
             },
+            onEditPhoto = if (person.avatarPath.isNotBlank()) {
+                {
+                    personActions = false
+                    avatarEditingExisting = true
+                    avatarEditing = true
+                }
+            } else null,
             onAddFaces = {
                 personActions = false
                 addingFaces = true
@@ -924,14 +962,26 @@ fun PersonScreen(nav: NavHostController, id: Long) {
         AvatarEditorSheet(
             person = person,
             faces = faces,
-            onSaved = { path ->
+            initialSource = if (avatarEditingExisting) {
+                val original = person.avatarSourceUri
+                val originalOk = original.isNotBlank() &&
+                    (!original.startsWith("content://") || MediaLib.find(original) != null)
+                if (originalOk) original else person.avatarPath.ifBlank { null }
+            } else null,
+            onSaved = { path, sourceUri ->
                 avatarEditing = false
+                avatarEditingExisting = false
                 scope.launch {
                     val fresh = AppDb.db.personDao().byId(person.id) ?: return@launch
-                    AppDb.db.personDao().update(fresh.copy(avatarPath = path))
+                    AppDb.db.personDao().update(
+                        fresh.copy(avatarPath = path, avatarSourceUri = sourceUri)
+                    )
                 }
             },
-            onDismiss = { avatarEditing = false }
+            onDismiss = {
+                avatarEditing = false
+                avatarEditingExisting = false
+            }
         )
     }
 

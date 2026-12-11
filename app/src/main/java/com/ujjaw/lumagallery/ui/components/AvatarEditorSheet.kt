@@ -1,6 +1,7 @@
 package com.ujjaw.lumagallery.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -77,13 +78,18 @@ private val SheetMuted = Color(0xFF8A8FA3)
  * Choose the photo that represents a person, then frame it with drag/pinch and
  * rotate it. The result is saved inside the app as the person's avatar, so the
  * original photo in the gallery is never modified.
+ *
+ * [initialSource] opens the crop editor straight away on an existing cover (the
+ * original gallery photo when known, otherwise the saved avatar file), so a
+ * cover that is already set can be re-framed instead of only replaced.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AvatarEditorSheet(
     person: PersonEntity,
     faces: List<FaceEntity>,
-    onSaved: (String) -> Unit,
+    initialSource: String? = null,
+    onSaved: (path: String, sourceUri: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -94,7 +100,9 @@ fun AvatarEditorSheet(
             .sortedByDescending { it.dateTaken }
             .take(80)
     }
-    var picked by remember { mutableStateOf<MediaItem?>(null) }
+    // Either a gallery photo the user just picked, or an existing cover being
+    // re-edited. Null shows the photo picker.
+    var source by remember { mutableStateOf(initialSource) }
     var saving by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -107,7 +115,7 @@ fun AvatarEditorSheet(
                 .fillMaxWidth()
                 .padding(bottom = 20.dp)
         ) {
-            if (picked == null) {
+            if (source == null) {
                 Row(
                     Modifier.padding(horizontal = 24.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -137,7 +145,7 @@ fun AvatarEditorSheet(
                     TextButton(
                         onClick = {
                             AvatarStore.delete(person.avatarPath)
-                            onSaved("")
+                            onSaved("", "")
                         },
                         modifier = Modifier.padding(horizontal = 16.dp)
                     ) {
@@ -169,28 +177,30 @@ fun AvatarEditorSheet(
                                 modifier = Modifier
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { picked = p }
+                                    .clickable { source = p.uri }
                             )
                         }
                     }
                 }
             } else {
-                val photo = picked!!
+                val from = source!!
                 CropEditor(
-                    photo = photo,
-                    person = person,
+                    source = from,
                     saving = saving,
-                    onCancel = { picked = null },
+                    onCancel = { source = null },
                     onSave = { bitmap ->
                         saving = true
                         scope.launch {
                             val path = AvatarStore.save(context, person.id, bitmap)
                             saving = false
                             if (path != null) {
-                                AvatarStore.delete(person.avatarPath)
-                                onSaved(path)
+                                // The saved name is stable, so on a re-edit the old
+                                // path *is* the file we just wrote — deleting it
+                                // would erase the new cover.
+                                if (path != person.avatarPath) AvatarStore.delete(person.avatarPath)
+                                onSaved(path, from)
                             }
-                            picked = null
+                            source = null
                         }
                     }
                 )
@@ -201,23 +211,26 @@ fun AvatarEditorSheet(
 
 @Composable
 private fun CropEditor(
-    photo: MediaItem,
-    person: PersonEntity,
+    source: String,
     saving: Boolean,
     onCancel: () -> Unit,
     onSave: (Bitmap) -> Unit
 ) {
     val context = LocalContext.current
-    var original by remember(photo.uri) { mutableStateOf<Bitmap?>(null) }
-    var rotated by remember(photo.uri) { mutableStateOf<Bitmap?>(null) }
-    var rotation by remember(photo.uri) { mutableStateOf(0) }
-    var scale by remember(photo.uri) { mutableFloatStateOf(1f) }
-    var offset by remember(photo.uri) { mutableStateOf(Offset.Zero) }
+    var original by remember(source) { mutableStateOf<Bitmap?>(null) }
+    var rotated by remember(source) { mutableStateOf<Bitmap?>(null) }
+    var rotation by remember(source) { mutableStateOf(0) }
+    var scale by remember(source) { mutableFloatStateOf(1f) }
+    var offset by remember(source) { mutableStateOf(Offset.Zero) }
     var canvasPx by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(photo.uri) {
+    LaunchedEffect(source) {
         original = withContext(Dispatchers.IO) {
-            decodeScaled(context, Uri.parse(photo.uri), 1600)
+            // Existing covers are reopened from their saved file (a plain path);
+            // freshly picked photos come from MediaStore (a content URI).
+            val isFile = !source.startsWith("content://") && !source.startsWith("file://")
+            if (isFile) runCatching { BitmapFactory.decodeFile(source) }.getOrNull()
+            else decodeScaled(context, Uri.parse(source), 1600)
         }
     }
     LaunchedEffect(original, rotation) {
@@ -312,7 +325,7 @@ private fun CropEditor(
                 Text("Rotate", color = PeopleAccent, fontSize = 13.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onCancel, enabled = !saving) { Text("Cancel") }
+                OutlinedButton(onClick = onCancel, enabled = !saving) { Text("Back") }
                 Button(
                     onClick = {
                         val src = bmp ?: return@Button

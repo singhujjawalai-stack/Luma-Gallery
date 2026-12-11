@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Person
@@ -167,7 +168,9 @@ object AvatarStore {
         withContext(Dispatchers.IO) {
             try {
                 val dir = File(context.filesDir, "person_avatars").apply { mkdirs() }
-                val file = File(dir, "person_$personId.jpg")
+                // A fresh name per save: avatar loaders are keyed by path, so
+                // writing over the old file would keep showing the old crop.
+                val file = File(dir, "person_${personId}_${System.currentTimeMillis()}.jpg")
                 FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it) }
                 cache.put(file.absolutePath, bitmap)
                 file.absolutePath
@@ -523,6 +526,7 @@ fun PersonActionsSheet(
     onMerge: () -> Unit,
     onRemove: () -> Unit,
     onChangePhoto: (() -> Unit)? = null,
+    onEditPhoto: (() -> Unit)? = null,
     onAddFaces: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -555,6 +559,9 @@ fun PersonActionsSheet(
             }
             if (onChangePhoto != null) {
                 PeopleActionRow(Icons.Filled.PhotoCamera, "Change group photo", onClick = onChangePhoto)
+            }
+            if (onEditPhoto != null) {
+                PeopleActionRow(Icons.Filled.Crop, "Edit cover photo", onClick = onEditPhoto)
             }
             if (onAddFaces != null) {
                 PeopleActionRow(Icons.Filled.Face, "Add faces to this person", onClick = onAddFaces)
