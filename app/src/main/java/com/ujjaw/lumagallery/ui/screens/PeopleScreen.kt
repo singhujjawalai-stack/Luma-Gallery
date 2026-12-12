@@ -521,6 +521,7 @@ fun PeopleScreen(nav: NavHostController) {
             person = person,
             faces = faces.filter { it.personId == person.id },
             initialSource = if (avatarEditingExisting) coverEditSourceOf(person) else null,
+            initialFaces = if (avatarEditingExisting) repFaces[person.id].orEmpty() else emptyList(),
             onSaved = { path, sourceUri ->
                 avatarEditing = null
                 avatarEditingExisting = false
@@ -948,6 +949,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             person = person,
             faces = faces,
             initialSource = if (avatarEditingExisting) coverEditSourceOf(person) else null,
+            initialFaces = if (avatarEditingExisting) rep else emptyList(),
             onSaved = { path, sourceUri ->
                 avatarEditing = false
                 avatarEditingExisting = false

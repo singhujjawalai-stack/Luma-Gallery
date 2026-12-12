@@ -59,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -85,6 +86,10 @@ private val SheetMuted = Color(0xFF8A8FA3)
  * [initialSource] opens the crop editor straight away on an existing cover (the
  * original gallery photo when known, otherwise the saved avatar file), so a
  * cover that is already set can be re-framed instead of only replaced.
+ *
+ * [initialFaces] are the group's candidate face crops, used when there is no
+ * saved cover: editing then works on the automatic crop the card shows, so
+ * "Edit cover photo" never drops the user into the picker.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,6 +97,7 @@ fun AvatarEditorSheet(
     person: PersonEntity,
     faces: List<FaceEntity>,
     initialSource: String? = null,
+    initialFaces: List<FaceEntity> = emptyList(),
     onSaved: (path: String, sourceUri: String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -104,8 +110,24 @@ fun AvatarEditorSheet(
             .take(80)
     }
     // Either a gallery photo the user just picked, or an existing cover being
-    // re-edited. Null shows the photo picker.
-    var source by remember { mutableStateOf(initialSource) }
+    // re-edited. Null means nothing has been picked yet.
+    // The automatic face crop shown on the card, taken straight from the bitmap
+    // cache so "Edit cover photo" opens instantly on exactly the crop the user
+    // sees. When it isn't cached yet, fall back to the photo the cover comes
+    // from — still an editor, never the picker.
+    val cachedAuto = remember(initialSource, initialFaces) {
+        if (initialSource != null) null
+        else initialFaces.firstNotNullOfOrNull { FaceBitmapCache.peek(it) }
+    }
+    var source by remember {
+        mutableStateOf(
+            initialSource ?: if (cachedAuto == null && initialFaces.isNotEmpty()) {
+                val face = initialFaces.first()
+                MediaLib.find(face.mediaUri)?.uri ?: MediaLib.norm(face.mediaUri)
+            } else null
+        )
+    }
+    var autoCrop by remember { mutableStateOf(cachedAuto) }
     var saving by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -118,11 +140,12 @@ fun AvatarEditorSheet(
                 .fillMaxWidth()
                 .padding(bottom = 20.dp)
         ) {
-            if (source == null) {
-                Row(
-                    Modifier.padding(horizontal = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            when {
+                source == null && autoCrop == null -> {
+                    Row(
+                        Modifier.padding(horizontal = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                     PersonAvatar(person, faces, 56.dp)
                     Column(Modifier.padding(start = 14.dp)) {
                         Text(
@@ -185,17 +208,23 @@ fun AvatarEditorSheet(
                         }
                     }
                 }
-            } else {
-                val from = source!!
+            } else -> {
+                val from = source ?: ""
                 CropEditor(
-                    source = from,
+                    source = from.ifBlank { null },
+                    bitmap = if (source == null) autoCrop else null,
+                    autoCrop = source == null,
                     fallbackSource = person.avatarPath.takeIf { it.isNotBlank() && it != from },
                     saving = saving,
-                    onCancel = { source = null },
-                    onSave = { bitmap ->
+                    // Editing the automatic crop has no photo screen behind it,
+                    // so Back closes the sheet instead of returning to the picker.
+                    onCancel = {
+                        if (source == null) onDismiss() else source = null
+                    },
+                    onSave = { out ->
                         saving = true
                         scope.launch {
-                            val path = AvatarStore.save(context, person.id, bitmap)
+                            val path = AvatarStore.save(context, person.id, out)
                             saving = false
                             if (path != null) {
                                 if (path != person.avatarPath) AvatarStore.delete(person.avatarPath)
@@ -209,6 +238,7 @@ fun AvatarEditorSheet(
                         }
                     }
                 )
+                }
             }
         }
     }
@@ -216,22 +246,30 @@ fun AvatarEditorSheet(
 
 @Composable
 private fun CropEditor(
-    source: String,
+    source: String?,
+    bitmap: Bitmap?,
+    autoCrop: Boolean,
     fallbackSource: String?,
     saving: Boolean,
     onCancel: () -> Unit,
     onSave: (Bitmap) -> Unit
 ) {
     val context = LocalContext.current
-    var original by remember(source) { mutableStateOf<Bitmap?>(null) }
-    var rotated by remember(source) { mutableStateOf<Bitmap?>(null) }
-    var rotation by remember(source) { mutableStateOf(0) }
-    var scale by remember(source) { mutableFloatStateOf(1f) }
-    var offset by remember(source) { mutableStateOf(Offset.Zero) }
+    val key = source ?: "auto"
+    var original by remember(key, bitmap) { mutableStateOf(bitmap) }
+    var rotated by remember(key, bitmap) { mutableStateOf<Bitmap?>(null) }
+    var rotation by remember(key, bitmap) { mutableStateOf(0) }
+    var scale by remember(key, bitmap) { mutableFloatStateOf(1f) }
+    var offset by remember(key, bitmap) { mutableStateOf(Offset.Zero) }
     var canvasPx by remember { mutableFloatStateOf(0f) }
-    var failed by remember(source) { mutableStateOf(false) }
+    var failed by remember(key, bitmap) { mutableStateOf(false) }
 
-    LaunchedEffect(source) {
+    LaunchedEffect(key, bitmap) {
+        if (bitmap != null) {
+            original = bitmap
+            failed = false
+            return@LaunchedEffect
+        }
         suspend fun load(path: String): Bitmap? = withContext(Dispatchers.IO) {
             // Existing covers are reopened from their saved file (a plain path);
             // freshly picked photos come from MediaStore (a content URI).
@@ -239,7 +277,8 @@ private fun CropEditor(
             if (isFile) runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
             else decodeScaled(context, Uri.parse(path), 1600)
         }
-        original = load(source) ?: fallbackSource?.let { load(it) }
+        val first = source
+        original = first?.let { load(it) } ?: fallbackSource?.let { load(it) }
         failed = original == null
     }
     LaunchedEffect(original, rotation) {
@@ -277,6 +316,14 @@ private fun CropEditor(
             modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
         )
         Text("Drag to move · pinch to zoom", color = SheetMuted, fontSize = 12.sp)
+        if (autoCrop) {
+            Text(
+                "Editing this group's automatic face crop",
+                color = SheetMuted,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center
+            )
+        }
 
         val bmp = rotated
         Box(

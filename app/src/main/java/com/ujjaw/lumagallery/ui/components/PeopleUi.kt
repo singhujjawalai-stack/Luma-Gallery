@@ -109,20 +109,26 @@ fun faceSimilarity(a: FaceEntity?, b: FaceEntity?): Float {
 object FaceBitmapCache {
     private val cache = LruCache<String, Bitmap>(160)
 
-    suspend fun load(context: Context, face: FaceEntity): Bitmap? {
-        val key = "${face.mediaUri}|${face.l},${face.t},${face.r},${face.b}"
+    private fun keyOf(face: FaceEntity, maxPx: Int) =
+        "${face.mediaUri}|${face.l},${face.t},${face.r},${face.b}|$maxPx"
+
+    /** An already-decoded crop, or null. Never decodes, so callers stay instant. */
+    fun peek(face: FaceEntity, maxPx: Int = 512): Bitmap? = cache.get(keyOf(face, maxPx))
+
+    suspend fun load(context: Context, face: FaceEntity, maxPx: Int = 512): Bitmap? {
+        val key = keyOf(face, maxPx)
         cache.get(key)?.let { return it }
-        val bmp = withContext(Dispatchers.IO) { cropFace(context, face) } ?: return null
+        val bmp = withContext(Dispatchers.IO) { cropFace(context, face, maxPx) } ?: return null
         cache.put(key, bmp)
         return bmp
     }
 
-    private fun cropFace(context: Context, face: FaceEntity): Bitmap? {
+    private fun cropFace(context: Context, face: FaceEntity, maxPx: Int): Bitmap? {
         return try {
             // Faces can store an older, volume-less URI; prefer the live item and
             // normalize otherwise so the decoder can still open the photo.
             val uri = Uri.parse(MediaLib.find(face.mediaUri)?.uri ?: MediaLib.norm(face.mediaUri))
-            val src = decodeScaled(context, uri, 512) ?: return null
+            val src = decodeScaled(context, uri, maxPx) ?: return null
             val l = (face.l * src.width).toInt()
             val t = (face.t * src.height).toInt()
             val r = (face.r * src.width).toInt()
