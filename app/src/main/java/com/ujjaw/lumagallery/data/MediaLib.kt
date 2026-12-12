@@ -212,25 +212,42 @@ object MediaLib {
         }
     }
 
-    fun saveEditedImage(context: Context, bitmap: Bitmap): Boolean {
+    /**
+     * Writes an edited image as a new file and returns its MediaStore URI.
+     *
+     * Edits never overwrite the original. The source's capture date is copied so
+     * the copy sits next to the original in the timeline instead of jumping to
+     * "today", and the name keeps the original stem for recognition.
+     */
+    fun saveImageAsCopy(
+        context: Context,
+        bitmap: Bitmap,
+        dateTaken: Long = 0L,
+        baseName: String = ""
+    ): Uri? {
         return try {
-            val name = "Luma_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val stem = baseName.substringBeforeLast('.').trim().take(48)
+            val name = if (stem.isEmpty()) "Luma_$stamp" else "${stem}_edited_$stamp"
+            val taken = if (dateTaken > 0) dateTaken else System.currentTimeMillis()
             if (Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.jpg")
                     put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
                     put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Luma Gallery")
+                    put(MediaStore.MediaColumns.DATE_TAKEN, taken)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val uri = context.contentResolver.insert(
                     MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values
-                ) ?: return false
+                ) ?: return null
                 context.contentResolver.openOutputStream(uri)?.use {
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)
                 }
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 context.contentResolver.update(uri, values, null, null)
+                uri
             } else {
                 val dir = File(
                     java.io.File(
@@ -245,12 +262,44 @@ object MediaLib {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
                     put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
                     put(MediaStore.MediaColumns.DATA, file.absolutePath)
+                    put(MediaStore.MediaColumns.DATE_TAKEN, taken)
                 }
                 context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             }
-            true
         } catch (e: Exception) {
-            false
+            null
+        }
+    }
+
+    fun saveEditedImage(
+        context: Context,
+        bitmap: Bitmap,
+        dateTaken: Long = 0L,
+        baseName: String = ""
+    ): Boolean = saveImageAsCopy(context, bitmap, dateTaken, baseName) != null
+
+    /** Publishes an already-encoded video file as a new gallery item. */
+    fun saveVideoCopy(context: Context, file: File, displayName: String): Uri? {
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/Luma Gallery")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values
+            ) ?: return null
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { input -> input.copyTo(out) }
+            }
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            context.contentResolver.update(uri, values, null, null)
+            runCatching { file.delete() }
+            uri
+        } catch (e: Exception) {
+            null
         }
     }
 

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="favorites"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_favorites"
+        android:shortcutShortLabel="@string/shortcut_favorites"
+        android:shortcutLongLabel="@string/shortcut_favorites_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.ujjaw.lumagallery"
+            android:targetClass="com.ujjaw.lumagallery.MainActivity">
+            <extra
+                android:name="shortcut_route"
+                android:value="favorites" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.ujjaw.lumagallery"
+            android:targetClass="com.ujjaw.lumagallery.MainActivity">
+            <extra
+                android:name="shortcut_route"
+                android:value="search" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="people"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_people"
+        android:shortcutShortLabel="@string/shortcut_people"
+        android:shortcutLongLabel="@string/shortcut_people_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.ujjaw.lumagallery"
+            android:targetClass="com.ujjaw.lumagallery.MainActivity">
+            <extra
+                android:name="shortcut_route"
+                android:value="people" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="duplicates"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_duplicates"
+        android:shortcutShortLabel="@string/shortcut_duplicates"
+        android:shortcutLongLabel="@string/shortcut_duplicates_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.ujjaw.lumagallery"
+            android:targetClass="com.ujjaw.lumagallery.MainActivity">
+            <extra
+                android:name="shortcut_route"
+                android:value="duplicates" />
+        </intent>
+    </shortcut>
+
+</shortcuts>

@@ -16,15 +16,22 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,30 +46,48 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import coil.compose.AsyncImage
 import com.ujjaw.lumagallery.data.MediaLib
+import com.ujjaw.lumagallery.data.SettingsStore
+import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.ui.MemorySession
 import com.ujjaw.lumagallery.ui.ViewerSession
 import com.ujjaw.lumagallery.ui.components.MediaGrid
 import com.ujjaw.lumagallery.util.MemoryGroup
 import com.ujjaw.lumagallery.util.RecentStore
+import com.ujjaw.lumagallery.util.formatSize
 import com.ujjaw.lumagallery.util.monthMemories
 import com.ujjaw.lumagallery.util.onThisDay
+
+private val SORT_LABELS = listOf("Newest first", "Oldest first", "Largest first", "Smallest first")
 
 @Composable
 fun PhotosScreen(nav: NavHostController) {
     val context = LocalContext.current
     val items = MediaLib.items
-    var kind by remember { mutableIntStateOf(0) } // 0 = all, 1 = photos, 2 = videos
+    var kind by remember { mutableIntStateOf(0) } // 0 = all, 1 = photos, 2 = videos, 3 = favorites
+    var sortMenu by remember { mutableStateOf(false) }
+    var trashBanner by remember {
+        mutableStateOf(SettingsStore.trashMutedUntil <= System.currentTimeMillis())
+    }
     LaunchedEffect(Unit) { RecentStore.load(context) }
+
+    val favs by AppDb.db.favoriteDao().all().collectAsState(initial = emptyList())
+    val favSet = remember(favs) { favs.map { MediaLib.norm(it.uri) }.toSet() }
     val recent = remember(RecentStore.uris, items) {
         RecentStore.uris.mapNotNull { MediaLib.find(it) }.distinctBy { it.uri }.take(24)
     }
-    val filtered = remember(items, kind) {
-        when (kind) {
+
+    val filtered = remember(items, kind, SettingsStore.sortOrder, favSet) {
+        val base = when (kind) {
             1 -> items.filter { !it.isVideo }
             2 -> items.filter { it.isVideo }
+            3 -> items.filter { MediaLib.norm(it.uri) in favSet }
             else -> items
         }
+        SettingsStore.sortBy(base, { it.dateTaken }, { it.size })
     }
+
+    val trashed = MediaLib.trashed
+
     Column(
         Modifier
             .fillMaxSize()
@@ -81,16 +106,36 @@ fun PhotosScreen(nav: NavHostController) {
                 fontSize = 24.sp,
                 modifier = Modifier.weight(1f)
             )
+            Box {
+                IconButton(onClick = { sortMenu = true }) {
+                    Icon(Icons.Filled.Sort, "Sort photos", tint = Color.White)
+                }
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    SORT_LABELS.forEachIndexed { index, label ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    (if (SettingsStore.sortOrder == index) "✓ " else "   ") + label
+                                )
+                            },
+                            onClick = {
+                                SettingsStore.updateSortOrder(index)
+                                sortMenu = false
+                            }
+                        )
+                    }
+                }
+            }
             IconButton(onClick = { nav.navigate("search") }) {
                 Icon(Icons.Filled.Search, "Search", tint = Color.White)
             }
         }
-        // Photo / video filter
+        // Photo / video / favorites filter
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("All" to 0, "Photos" to 1, "Videos" to 2).forEach { (label, v) ->
+            listOf("All" to 0, "Photos" to 1, "Videos" to 2, "Favorites" to 3).forEach { (label, v) ->
                 val sel = kind == v
                 Text(
                     label,
@@ -104,12 +149,49 @@ fun PhotosScreen(nav: NavHostController) {
                 )
             }
         }
+
+        if (trashBanner && trashed.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF1B1B24))
+                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Trash holds ${formatSize(trashed.sumOf { it.size })}",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "${trashed.size} item${if (trashed.size == 1) "" else "s"} — empty it to free space",
+                        color = Color(0xFF8A8FA3),
+                        fontSize = 11.sp
+                    )
+                }
+                TextButton(onClick = { nav.navigate("trash") }) {
+                    Text("Open", color = Color(0xFF82B1FF), fontSize = 12.sp)
+                }
+                IconButton(onClick = {
+                    trashBanner = false
+                    SettingsStore.muteTrashReminder(7)
+                }) {
+                    Icon(Icons.Filled.Close, "Remind me later", tint = Color.Gray)
+                }
+            }
+        }
+
         if (filtered.isEmpty()) {
             EmptyView(
                 "Nothing here yet",
                 when (kind) {
                     1 -> "No photos on the device (videos may exist)."
                     2 -> "No videos on the device (photos may exist)."
+                    3 -> "Tap the heart on a photo to find it here."
                     else -> "Photos and videos on your device will appear here."
                 }
             )

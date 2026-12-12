@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,16 +19,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
@@ -48,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -89,7 +94,15 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
     )
     var scrollEnabled by remember { mutableStateOf(true) }
     var chromeVisible by remember { mutableStateOf(true) }
-    var slideshow by remember { mutableStateOf(false) }
+    var slideshow by remember {
+        mutableStateOf(ViewerSession.startSlideshow.also { ViewerSession.startSlideshow = false })
+    }
+    var videoSpeed by remember { mutableStateOf(1f) }
+    var playAll by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        com.ujjaw.lumagallery.util.VideoProgressStore.load(context)
+        videoSpeed = com.ujjaw.lumagallery.util.VideoProgressStore.speed
+    }
     var showInfo by remember { mutableStateOf(false) }
     var showPeople by remember { mutableStateOf(false) }
     var wallpaperDialog by remember { mutableStateOf(false) }
@@ -216,7 +229,15 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
                         VideoPlayer(
                             uri = m.uri,
                             active = page == pagerState.currentPage,
-                            onControllerVisible = { vis -> chromeVisible = vis }
+                            speed = videoSpeed,
+                            onControllerVisible = { vis -> chromeVisible = vis },
+                            onEnded = {
+                                if (playAll) {
+                                    val next = pagerState.currentPage + 1
+                                    if (next < items.size) scope.launch { pagerState.animateScrollToPage(next) }
+                                    else playAll = false
+                                }
+                            }
                         )
                     }
                 }
@@ -286,6 +307,10 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
                     ActionIcon(Icons.Filled.Edit, "Edit") {
                         nav.navigate("editor/${item.id}")
                     }
+                } else {
+                    ActionIcon(Icons.Filled.ContentCut, "Trim") {
+                        nav.navigate("trim/${item.id}")
+                    }
                 }
                 ActionIcon(
                     if (MediaLib.norm(item.uri) in favSet) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
@@ -297,6 +322,12 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
                     if (slideshow) Icons.Filled.Pause else Icons.Filled.Slideshow,
                     if (slideshow) "Stop slideshow" else "Slideshow"
                 ) { slideshow = !slideshow }
+                if (item.isVideo) {
+                    ActionIcon(
+                        if (playAll) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        if (playAll) "Stop play all" else "Play all videos"
+                    ) { playAll = !playAll }
+                }
                 if (!item.isVideo) {
                     ActionIcon(Icons.Filled.Face, "People in this photo") { showPeople = true }
                 }
@@ -305,6 +336,38 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
                 }
                 ActionIcon(Icons.Filled.Delete, "Delete") { trash(item) }
             }
+            }
+        }
+
+        // Playback speed for videos, sitting just above the action bar.
+        val speedItem = items.getOrNull(pagerState.currentPage)
+        if (chromeVisible && speedItem?.isVideo == true) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 74.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                listOf(0.5f, 1f, 1.5f, 2f).forEach { value ->
+                    val selected = kotlin.math.abs(videoSpeed - value) < 0.01f
+                    Text(
+                        if (value == 1f) "1×" else "${value}×",
+                        color = if (selected) Color.Black else Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) Color(0xFF82B1FF) else Color.Transparent)
+                            .clickable {
+                                videoSpeed = value
+                                com.ujjaw.lumagallery.util.VideoProgressStore.setSpeed(context, value)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
         }
 

@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -42,6 +43,7 @@ import com.ujjaw.lumagallery.data.MediaItem
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.ui.ViewerSession
 import com.ujjaw.lumagallery.util.dayLabel
+import com.ujjaw.lumagallery.util.formatSize
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -123,9 +125,18 @@ fun TrashScreen(nav: NavHostController) {
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Trash", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+            Column(Modifier.weight(1f)) {
+                Text("Trash", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+                Text(
+                    if (trashed.isEmpty()) "Empty — nothing to reclaim"
+                    else "${trashed.size} item${if (trashed.size == 1) "" else "s"} · " +
+                        "${formatSize(trashed.sumOf { it.size })} held",
+                    color = Color(0xFF8A8FA3),
+                    fontSize = 12.sp
+                )
+            }
             Row {
                 TextButton(
                     enabled = trashed.isNotEmpty(),

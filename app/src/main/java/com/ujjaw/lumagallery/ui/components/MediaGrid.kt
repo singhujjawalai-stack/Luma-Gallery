@@ -10,6 +10,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
@@ -65,6 +70,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +113,11 @@ fun buildEntries(items: List<MediaItem>): List<GridEntry> {
     return out
 }
 
+private fun scrubLabelOf(entry: GridEntry): String = when (entry) {
+    is GridEntry.Header -> entry.text
+    is GridEntry.Cell -> dayLabel(entry.item.dateTaken)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MediaGrid(
@@ -113,7 +125,7 @@ fun MediaGrid(
     onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
     bottomPad: Dp = 8.dp,
-    showDates: Boolean = true,
+    showDates: Boolean = SettingsStore.showDateHeaders,
     onEdit: ((MediaItem) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -364,8 +376,11 @@ fun MediaGrid(
 
     Box(modifier) {
         val entries = if (showDates) buildEntries(items) else items.mapIndexed { i, m -> GridEntry.Cell(m, i) }
+        val gridState = rememberLazyGridState()
+        var scrubLabel by remember { mutableStateOf<String?>(null) }
         LazyVerticalGrid(
             columns = GridCells.Fixed(SettingsStore.gridColumns),
+            state = gridState,
             modifier = Modifier
                 .fillMaxSize()
                 .pinchToZoomSteps { onPinch(it) },
@@ -432,6 +447,58 @@ fun MediaGrid(
                         }
                     }
                 }
+            }
+        }
+
+        // Date scrubber: drag near the right edge to jump through the timeline.
+        if (showDates && entries.size > 40) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(26.dp)
+                    .fillMaxHeight()
+                    .pointerInput(entries.size) {
+                        fun target(y: Float): Int {
+                            val fraction = (y / size.height.toFloat()).coerceIn(0f, 1f)
+                            return (fraction * (entries.size - 1)).toInt().coerceIn(0, entries.size - 1)
+                        }
+                        detectVerticalDragGestures(
+                            onDragStart = { offset ->
+                                val idx = target(offset.y)
+                                scrubLabel = scrubLabelOf(entries[idx])
+                                scope.launch { gridState.scrollToItem(idx) }
+                            },
+                            onDragEnd = { scrubLabel = null },
+                            onDragCancel = { scrubLabel = null }
+                        ) { change, _ ->
+                            val idx = target(change.position.y)
+                            scrubLabel = scrubLabelOf(entries[idx])
+                            scope.launch { gridState.scrollToItem(idx) }
+                        }
+                    }
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .width(3.dp)
+                        .height(110.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x88FFFFFF))
+                )
+            }
+            scrubLabel?.let { label ->
+                Text(
+                    label,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xEE16161E))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
         }
 

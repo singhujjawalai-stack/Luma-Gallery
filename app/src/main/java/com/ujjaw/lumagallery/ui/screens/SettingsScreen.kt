@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -196,6 +198,39 @@ fun SettingsScreen(nav: NavHostController) {
                     selected = SettingsStore.slideshowMs.toInt()
                 ) { SettingsStore.updateSlideshow(it.toLong()) }
             }
+            item {
+                ChipRow(
+                    label = "Sort photos",
+                    options = listOf("Newest" to 0, "Oldest" to 1, "Largest" to 2, "Smallest" to 3),
+                    selected = SettingsStore.sortOrder
+                ) { SettingsStore.updateSortOrder(it) }
+            }
+            item {
+                ToggleRow(
+                    title = "Date headers",
+                    subtitle = "Show the day above each group in the grid",
+                    checked = SettingsStore.showDateHeaders,
+                    onToggle = { SettingsStore.updateShowDateHeaders(it) }
+                )
+            }
+
+            item { SectionHeader("Indexing") }
+            item {
+                ToggleRow(
+                    title = "Index only on Wi-Fi",
+                    subtitle = "Cloud-backed photos wait for an unmetered network",
+                    checked = SettingsStore.wifiOnly,
+                    onToggle = { SettingsStore.updateWifiOnly(it) }
+                )
+            }
+            item {
+                ToggleRow(
+                    title = "Fast indexing",
+                    subtitle = "Lighter and quicker — turn off for better small-face recognition on new scans",
+                    checked = SettingsStore.fastIndex,
+                    onToggle = { SettingsStore.updateFastIndex(it) }
+                )
+            }
 
             item { SectionHeader("Privacy") }
             item {
@@ -352,6 +387,37 @@ private fun ChipRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onToggle(!checked) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 15.sp)
+            Text(subtitle, color = Color.Gray, fontSize = 12.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onToggle,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = Color(0xFF82B1FF),
+                uncheckedThumbColor = Color(0xFF8A8FA3),
+                uncheckedTrackColor = Color(0xFF23232E)
+            )
+        )
     }
 }
 

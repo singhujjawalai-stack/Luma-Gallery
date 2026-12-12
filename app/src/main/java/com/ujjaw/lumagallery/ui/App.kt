@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,7 @@ import com.ujjaw.lumagallery.ui.screens.PhotosScreen
 import com.ujjaw.lumagallery.ui.screens.SearchScreen
 import com.ujjaw.lumagallery.ui.screens.SettingsScreen
 import com.ujjaw.lumagallery.ui.screens.TrashScreen
+import com.ujjaw.lumagallery.ui.screens.TrimVideoScreen
 import com.ujjaw.lumagallery.ui.screens.UserAlbumScreen
 import com.ujjaw.lumagallery.ui.screens.ViewerScreen
 
@@ -168,6 +170,14 @@ private fun MainNav() {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "photos"
 
+    // A shortcut may have launched the app: jump once, then forget it.
+    LaunchedEffect(Unit) {
+        val target = StartRoute.consume() ?: return@LaunchedEffect
+        if (target != "photos") {
+            nav.navigate(target) { launchSingleTop = true }
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         MediaLib.refresh(context)
@@ -210,6 +220,9 @@ private fun MainNav() {
             }
             composable("editor/{id}") { e ->
                 EditorScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
+            }
+            composable("trim/{id}") { e ->
+                TrimVideoScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
             }
         }
 

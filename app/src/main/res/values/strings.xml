@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Luma Gallery</string>
+
+    <string name="widget_label">Luma photo</string>
+
+    <string name="shortcut_favorites">Favorites</string>
+    <string name="shortcut_favorites_long">Open your favorite photos</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_search_long">Search names, content and people</string>
+    <string name="shortcut_people">People</string>
+    <string name="shortcut_people_long">Open face groups</string>
+    <string name="shortcut_duplicates">Duplicates</string>
+    <string name="shortcut_duplicates_long">Find similar photos</string>
 </resources>

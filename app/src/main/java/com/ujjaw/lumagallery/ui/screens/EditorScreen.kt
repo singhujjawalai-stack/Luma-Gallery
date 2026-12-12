@@ -355,12 +355,17 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
                                 c.drawBitmap(src, 0f, 0f, p)
                                 out
                             }
-                            val ok = MediaLib.saveEditedImage(context, result)
+                            val ok = MediaLib.saveEditedImage(
+                                context,
+                                result,
+                                dateTaken = item?.dateTaken ?: 0L,
+                                baseName = item?.name.orEmpty()
+                            )
                             withContext(Dispatchers.Main) {
                                 saving = false
                                 Toast.makeText(
                                     context,
-                                    if (ok) "Saved to Pictures/Luma Gallery" else "Could not save",
+                                    if (ok) "Saved a copy to Pictures/Luma Gallery" else "Could not save",
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 if (ok) {

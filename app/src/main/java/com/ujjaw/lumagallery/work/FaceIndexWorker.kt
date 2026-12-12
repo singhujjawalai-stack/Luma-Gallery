@@ -170,7 +170,10 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 coroutineContext.ensureActive()
                 Indexing.faceDone += 1
 
-                val bmp = decodeScaled(ctx, Uri.parse(m.uri), DECODE_PX)
+                // Fast mode decodes small (less RAM, quicker); full mode gives the
+                // detector and embedder more pixels for small/distant faces.
+                val px = if (com.ujjaw.lumagallery.data.SettingsStore.fastIndex) DECODE_PX else DECODE_PX * 2
+                val bmp = decodeScaled(ctx, Uri.parse(m.uri), px)
                 if (bmp == null) {
                     db.scannedDao().markAll(listOf(ScannedEntity(uri = m.uri)))
                     continue

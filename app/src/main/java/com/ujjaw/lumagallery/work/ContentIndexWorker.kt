@@ -65,7 +65,8 @@ class ContentIndexWorker(context: Context, params: WorkerParameters) : Coroutine
                 coroutineContext.ensureActive()
                 if (MediaLib.norm(m.uri) in indexed) continue
 
-                val bmp = decodeScaled(ctx, Uri.parse(m.uri), 1024)
+                val px = if (com.ujjaw.lumagallery.data.SettingsStore.fastIndex) 768 else 1536
+                val bmp = decodeScaled(ctx, Uri.parse(m.uri), px)
                 if (bmp == null) {
                     // Unreadable (e.g. cloud-only) — record an empty entry so it isn't
                     // retried on every launch (which would keep the spinner alive).

@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.ujjaw.lumagallery.data.SettingsStore
 
 /**
  * Single place that schedules the incremental indexing workers.
@@ -37,11 +39,8 @@ object IndexScheduler {
      */
     fun facesNext(context: Context) {
         val wm = WorkManager.getInstance(context.applicationContext)
-        val constraints = Constraints.Builder()
-            .setRequiresBatteryNotLow(true)
-            .build()
         val req = OneTimeWorkRequestBuilder<FaceIndexWorker>()
-            .setConstraints(constraints)
+            .setConstraints(constraints())
             .build()
         wm.enqueueUniqueWork("face_index", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
@@ -66,10 +65,7 @@ object IndexScheduler {
         request: () -> OneTimeWorkRequest.Builder
     ) {
         val wm = WorkManager.getInstance(context.applicationContext)
-        val constraints = Constraints.Builder()
-            .setRequiresBatteryNotLow(true)
-            .build()
-        val req = request().setConstraints(constraints).build()
+        val req = request().setConstraints(constraints()).build()
 
         if (replace) {
             // User asked for a fresh regroup: drop any running scan and start now.
@@ -98,4 +94,12 @@ object IndexScheduler {
             }
         }, ContextCompat.getMainExecutor(context))
     }
+
+    /** Battery-friendly unless the user asked for Wi-Fi-only indexing. */
+    private fun constraints(): Constraints = Constraints.Builder()
+        .setRequiresBatteryNotLow(true)
+        .apply {
+            if (SettingsStore.wifiOnly) setRequiredNetworkType(NetworkType.UNMETERED)
+        }
+        .build()
 }

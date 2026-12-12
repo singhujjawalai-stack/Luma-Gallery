@@ -1,13 +1,16 @@
 package com.ujjaw.lumagallery
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.ui.App
+import com.ujjaw.lumagallery.ui.StartRoute
 import com.ujjaw.lumagallery.ui.theme.LumaTheme
+import com.ujjaw.lumagallery.widget.PhotoWidgetProvider
 import com.ujjaw.lumagallery.work.IndexScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -22,6 +25,8 @@ class MainActivity : FragmentActivity() {
             getSharedPreferences("luma", Context.MODE_PRIVATE)
                 .edit().putBoolean("faces_regroup", true).apply()
         }
+        // App shortcuts (Favorites, Search, People, Duplicates) ask for a screen.
+        StartRoute.request(intent?.getStringExtra("shortcut_route"))
         resetPeopleOnce()
         enableEdgeToEdge()
         setContent {
@@ -31,12 +36,20 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        StartRoute.request(intent.getStringExtra("shortcut_route"))
+    }
+
     override fun onResume() {
         super.onResume()
         // Keep content search and People up to date with newly added media.
         // Workers skip already-indexed items, so this is cheap when nothing is new.
         IndexScheduler.content(this)
         IndexScheduler.faces(this)
+        // Refresh the home-screen photo widget with the newest shot.
+        PhotoWidgetProvider.refresh(this)
     }
 
     /**

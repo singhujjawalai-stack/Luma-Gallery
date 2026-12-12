@@ -13,11 +13,29 @@ object SettingsStore {
         private set
     var gridColumns by mutableIntStateOf(4)
         private set
+    /** 0 = newest first, 1 = oldest first, 2 = largest first, 3 = smallest first. */
+    var sortOrder by mutableIntStateOf(0)
+        private set
+    var showDateHeaders by mutableStateOf(true)
+        private set
+    /** Only run background indexing on unmetered connections (cloud-backed photos). */
+    var wifiOnly by mutableStateOf(false)
+        private set
+    /** Fast (small decode) indexing, or full quality for better recognition. */
+    var fastIndex by mutableStateOf(true)
+        private set
+    var trashMutedUntil by mutableStateOf(0L)
+        private set
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("luma_settings", Context.MODE_PRIVATE)
         slideshowMs = prefs.getLong("slideshow_ms", 3000L)
         gridColumns = prefs.getInt("grid_columns", 4)
+        sortOrder = prefs.getInt("sort_order", 0)
+        showDateHeaders = prefs.getBoolean("show_date_headers", true)
+        wifiOnly = prefs.getBoolean("wifi_only", false)
+        fastIndex = prefs.getBoolean("fast_index", true)
+        trashMutedUntil = prefs.getLong("trash_muted_until", 0L)
     }
 
     fun updateSlideshow(ms: Long) {
@@ -28,5 +46,44 @@ object SettingsStore {
     fun updateGridColumns(n: Int) {
         gridColumns = n
         if (::prefs.isInitialized) prefs.edit().putInt("grid_columns", n).apply()
+    }
+
+    fun updateSortOrder(n: Int) {
+        sortOrder = n
+        if (::prefs.isInitialized) prefs.edit().putInt("sort_order", n).apply()
+    }
+
+    fun updateShowDateHeaders(value: Boolean) {
+        showDateHeaders = value
+        if (::prefs.isInitialized) prefs.edit().putBoolean("show_date_headers", value).apply()
+    }
+
+    fun updateWifiOnly(value: Boolean) {
+        wifiOnly = value
+        if (::prefs.isInitialized) prefs.edit().putBoolean("wifi_only", value).apply()
+    }
+
+    fun updateFastIndex(value: Boolean) {
+        fastIndex = value
+        if (::prefs.isInitialized) prefs.edit().putBoolean("fast_index", value).apply()
+    }
+
+    /** "Remind me later" on the trash banner. */
+    fun muteTrashReminder(days: Int) {
+        val until = System.currentTimeMillis() + days * 24L * 60 * 60 * 1000
+        trashMutedUntil = until
+        if (::prefs.isInitialized) prefs.edit().putLong("trash_muted_until", until).apply()
+    }
+
+    /** Sorts a media list according to the user's choice. */
+    fun <T> sortBy(
+        items: List<T>,
+        date: (T) -> Long,
+        size: (T) -> Long
+    ): List<T> = when (sortOrder) {
+        1 -> items.sortedBy(date)
+        2 -> items.sortedByDescending(size)
+        3 -> items.sortedBy(size)
+        else -> items.sortedByDescending(date)
     }
 }
