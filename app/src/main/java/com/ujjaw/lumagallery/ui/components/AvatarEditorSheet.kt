@@ -175,7 +175,7 @@ fun AvatarEditorSheet(
                         },
                         modifier = Modifier.padding(horizontal = 16.dp)
                     ) {
-                        Text("Use a face crop instead", color = PeopleAccent, fontSize = 13.sp)
+                        Text("Reset to automatic cover", color = PeopleAccent, fontSize = 13.sp)
                     }
                 }
                 if (photos.isEmpty()) {

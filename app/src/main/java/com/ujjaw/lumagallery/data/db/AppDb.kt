@@ -77,7 +77,51 @@ data class FaceEntity(
      * 192-d L2-normalised MobileFaceNet identity vector, little-endian floats.
      * Null for rows written by older versions (recomputed on the next scan).
      */
-    val embedding: ByteArray? = null
+    val embedding: ByteArray? = null,
+    /**
+     * 0..1 "how good a cover this face is": frontal pose, open eyes and a large
+     * face score high. Used to pick the card/cover face, so groups stop showing
+     * blurry or side-on crops.
+     */
+    @ColumnInfo(defaultValue = "0") val quality: Float = 0f
+)
+
+/** A user-created album. Folder albums are computed from MediaStore instead. */
+@Entity(tableName = "user_albums")
+data class UserAlbumEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "user_album_items",
+    primaryKeys = ["albumId", "uri"],
+    indices = [Index("albumId")]
+)
+data class UserAlbumItemEntity(
+    val albumId: Long,
+    val uri: String,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+/** A "these two groups are the same person" suggestion the user rejected. */
+@Entity(tableName = "merge_dismissed", primaryKeys = ["a", "b"])
+data class MergeDismissedEntity(
+    val a: Long,
+    val b: Long
+)
+
+/**
+ * Perceptual hash of a photo, so duplicate/burst cleanup does not have to
+ * decode every file again on each visit.
+ */
+@Entity(tableName = "media_hashes")
+data class MediaHashEntity(
+    @PrimaryKey val uri: String,
+    val hash: Long,
+    val size: Long = 0,
+    val date: Long = 0
 )
 
 /**
@@ -231,6 +275,9 @@ interface FaceDao {
     @Query("UPDATE faces SET embedding = :embedding WHERE id = :id")
     suspend fun setEmbedding(id: Long, embedding: ByteArray)
 
+    @Query("UPDATE faces SET quality = :quality WHERE id = :id")
+    suspend fun setQuality(id: Long, quality: Float)
+
     @Query("SELECT COUNT(*) FROM faces")
     suspend fun total(): Int
 }
@@ -247,9 +294,86 @@ interface ScannedDao {
     suspend fun clear()
 }
 
+@Dao
+interface UserAlbumDao {
+    @Query("SELECT * FROM user_albums ORDER BY createdAt DESC")
+    fun all(): Flow<List<UserAlbumEntity>>
+
+    @Query("SELECT * FROM user_albums ORDER BY createdAt DESC")
+    suspend fun allOnce(): List<UserAlbumEntity>
+
+    @Query("SELECT * FROM user_albums WHERE id = :id")
+    suspend fun byId(id: Long): UserAlbumEntity?
+
+    @Insert
+    suspend fun insert(album: UserAlbumEntity): Long
+
+    @Query("UPDATE user_albums SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
+
+    @Query("DELETE FROM user_albums WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT * FROM user_album_items WHERE albumId = :albumId ORDER BY addedAt DESC")
+    fun items(albumId: Long): Flow<List<UserAlbumItemEntity>>
+
+    @Query("SELECT * FROM user_album_items WHERE albumId = :albumId ORDER BY addedAt DESC")
+    suspend fun itemsOnce(albumId: Long): List<UserAlbumItemEntity>
+
+    @Query("SELECT COUNT(*) FROM user_album_items WHERE albumId = :albumId")
+    fun count(albumId: Long): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun add(items: List<UserAlbumItemEntity>)
+
+    @Query("DELETE FROM user_album_items WHERE albumId = :albumId AND uri = :uri")
+    suspend fun remove(albumId: Long, uri: String)
+
+    @Query("DELETE FROM user_album_items WHERE albumId = :albumId")
+    suspend fun clear(albumId: Long)
+
+    @Query("SELECT * FROM user_album_items")
+    suspend fun allItemsOnce(): List<UserAlbumItemEntity>
+}
+
+@Dao
+interface MergeDismissedDao {
+    @Query("SELECT * FROM merge_dismissed")
+    suspend fun allOnce(): List<MergeDismissedEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun add(e: MergeDismissedEntity)
+
+    @Query("DELETE FROM merge_dismissed")
+    suspend fun clear()
+}
+
+@Dao
+interface MediaHashDao {
+    @Query("SELECT * FROM media_hashes")
+    suspend fun allOnce(): List<MediaHashEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(e: MediaHashEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<MediaHashEntity>)
+
+    @Query("DELETE FROM media_hashes WHERE uri = :uri")
+    suspend fun delete(uri: String)
+
+    @Query("DELETE FROM media_hashes")
+    suspend fun clear()
+}
+
 @Database(
-    entities = [FavoriteEntity::class, HiddenFolderEntity::class, HiddenItemEntity::class, PersonEntity::class, FaceEntity::class, ContentEntity::class, ScannedEntity::class],
-    version = 7,
+    entities = [
+        FavoriteEntity::class, HiddenFolderEntity::class, HiddenItemEntity::class,
+        PersonEntity::class, FaceEntity::class, ContentEntity::class, ScannedEntity::class,
+        UserAlbumEntity::class, UserAlbumItemEntity::class, MergeDismissedEntity::class,
+        MediaHashEntity::class
+    ],
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -260,6 +384,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun faceDao(): FaceDao
     abstract fun contentDao(): ContentDao
     abstract fun scannedDao(): ScannedDao
+    abstract fun userAlbumDao(): UserAlbumDao
+    abstract fun mergeDismissedDao(): MergeDismissedDao
+    abstract fun mediaHashDao(): MediaHashDao
 }
 
 object AppDb {
@@ -312,10 +439,39 @@ object AppDb {
         }
     }
 
+    private val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `faces` ADD COLUMN `quality` REAL NOT NULL DEFAULT 0")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `user_albums` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `user_album_items` (" +
+                    "`albumId` INTEGER NOT NULL, `uri` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`albumId`, `uri`))"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_user_album_items_albumId` ON `user_album_items` (`albumId`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `merge_dismissed` (" +
+                    "`a` INTEGER NOT NULL, `b` INTEGER NOT NULL, PRIMARY KEY(`a`, `b`))"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `media_hashes` (" +
+                    "`uri` TEXT NOT NULL, `hash` INTEGER NOT NULL, `size` INTEGER NOT NULL, " +
+                    "`date` INTEGER NOT NULL, PRIMARY KEY(`uri`))"
+            )
+        }
+    }
+
     fun init(context: Context) {
         if (!::db.isInitialized) {
             db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "luma.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
+                )
                 .fallbackToDestructiveMigration()
                 .build()
         }

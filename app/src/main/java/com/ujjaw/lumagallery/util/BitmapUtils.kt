@@ -15,6 +15,51 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sqrt
 
+@Suppress("DEPRECATION")
+private fun readExifOrientation(context: Context, uri: Uri): Int = try {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        android.media.ExifInterface(input).getAttributeInt(
+            android.media.ExifInterface.TAG_ORIENTATION,
+            android.media.ExifInterface.ORIENTATION_NORMAL
+        )
+    } ?: android.media.ExifInterface.ORIENTATION_NORMAL
+} catch (e: Exception) {
+    android.media.ExifInterface.ORIENTATION_NORMAL
+}
+
+/**
+ * Applies the EXIF orientation so decoded pixels are upright.
+ *
+ * Face boxes are stored as fractions of the decoded bitmap, and detection runs
+ * on the same decode path, so rotating here keeps every crop aligned — it also
+ * fixes covers and thumbnails that used to come out sideways for photos whose
+ * orientation only lives in EXIF.
+ */
+private fun applyExifOrientation(src: Bitmap, orientation: Int): Bitmap {
+    val m = Matrix()
+    when (orientation) {
+        android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.setScale(-1f, 1f)
+        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.setRotate(180f)
+        android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.setScale(1f, -1f)
+        android.media.ExifInterface.ORIENTATION_TRANSPOSE -> {
+            m.setRotate(90f); m.postScale(-1f, 1f)
+        }
+        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.setRotate(90f)
+        android.media.ExifInterface.ORIENTATION_TRANSVERSE -> {
+            m.setRotate(-90f); m.postScale(-1f, 1f)
+        }
+        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.setRotate(-90f)
+        else -> return src
+    }
+    return try {
+        val out = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+        if (out !== src) src.recycle()
+        out
+    } catch (e: Exception) {
+        src
+    }
+}
+
 fun decodeScaled(context: Context, uri: Uri, maxDim: Int): Bitmap? {
     return try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -26,7 +71,9 @@ fun decodeScaled(context: Context, uri: Uri, maxDim: Int): Bitmap? {
         while (maxSide / (sample * 2) >= maxDim) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         val decodeStream = context.contentResolver.openInputStream(uri) ?: return null
-        decodeStream.use { BitmapFactory.decodeStream(it, null, opts) }
+        val decoded = decodeStream.use { BitmapFactory.decodeStream(it, null, opts) }
+        if (decoded == null) null
+        else applyExifOrientation(decoded, readExifOrientation(context, uri))
     } catch (e: Exception) {
         null
     }

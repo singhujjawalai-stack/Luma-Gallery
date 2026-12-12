@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -90,6 +91,7 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
     var chromeVisible by remember { mutableStateOf(true) }
     var slideshow by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    var showPeople by remember { mutableStateOf(false) }
     var wallpaperDialog by remember { mutableStateOf(false) }
     var wallpaperBusy by remember { mutableStateOf(false) }
     var pendingUris by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -290,12 +292,20 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
                     if (slideshow) Icons.Filled.Pause else Icons.Filled.Slideshow,
                     if (slideshow) "Stop slideshow" else "Slideshow"
                 ) { slideshow = !slideshow }
+                if (!item.isVideo) {
+                    ActionIcon(Icons.Filled.Face, "People in this photo") { showPeople = true }
+                }
                 ActionIcon(Icons.Filled.Wallpaper, if (wallpaperBusy) "Setting…" else "Wallpaper") {
                     if (!wallpaperBusy) wallpaperDialog = true
                 }
                 ActionIcon(Icons.Filled.Delete, "Delete") { trash(item) }
             }
             }
+        }
+
+        val peopleItem = items.getOrNull(pagerState.currentPage)
+        if (showPeople && peopleItem != null) {
+            PhotoPeopleSheet(peopleItem.uri) { showPeople = false }
         }
 
         if (wallpaperDialog) {

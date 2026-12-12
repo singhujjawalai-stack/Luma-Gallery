@@ -1,6 +1,9 @@
 package com.ujjaw.lumagallery.ui.screens
 
 import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
@@ -56,9 +59,52 @@ fun SettingsScreen(nav: NavHostController) {
     val hidden by AppDb.db.hiddenDao().all().collectAsState(initial = emptyList())
     val hiddenItems by AppDb.db.hiddenItemDao().all().collectAsState(initial = emptyList())
     val persons by AppDb.db.personDao().all().collectAsState(initial = emptyList())
+    val faces by AppDb.db.faceDao().allFlow().collectAsState(initial = emptyList())
     val contentRows by AppDb.db.contentDao().all().collectAsState(initial = emptyList())
 
     val indexing = com.ujjaw.lumagallery.work.Indexing.contentRunning
+    val faceIndexing = com.ujjaw.lumagallery.work.Indexing.faceRunning
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val written = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        com.ujjaw.lumagallery.util.PeopleBackup.export(AppDb.db, context, out)
+                    } ?: 0
+                }.getOrDefault(0)
+                Toast.makeText(
+                    context,
+                    if (written > 0) "Backed up $written people" else "No named people to back up",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        com.ujjaw.lumagallery.util.PeopleBackup.import(AppDb.db, context, input)
+                    }
+                }.getOrNull()
+                Toast.makeText(
+                    context,
+                    if (result == null) "That file is not a Luma names backup"
+                    else "Restored ${result.matched} names" + if (result.avatars > 0) " · ${result.avatars} covers" else "",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    val unnamed = persons.count { !com.ujjaw.lumagallery.ui.components.isNamedPerson(it.name) }
 
     fun gate(onPass: () -> Unit) {
         if (BiometricGate.unlocked) {
@@ -164,6 +210,58 @@ fun SettingsScreen(nav: NavHostController) {
                     title = "Trash",
                     subtitle = if (MediaLib.trashed.isEmpty()) "Trash is empty" else "${MediaLib.trashed.size} items in trash"
                 ) { gate { nav.navigate("trash") } }
+            }
+
+            item { SectionHeader("Names & faces") }
+            item {
+                NavRow(
+                    title = "Name unnamed groups",
+                    subtitle = if (unnamed == 0) "Every group has a name"
+                    else "$unnamed group${if (unnamed == 1) "" else "s"} to name — one tap each"
+                ) { nav.navigate("name_review") }
+            }
+            item {
+                NavRow(
+                    title = "Find duplicate people",
+                    subtitle = "Merge groups that look like the same person"
+                ) { nav.navigate("merge_review") }
+            }
+            item {
+                DataRow(
+                    title = "Back up names & covers",
+                    subtitle = "One local file — nothing uploaded",
+                    action = "Export",
+                    onAction = { exportLauncher.launch("luma-people.json") }
+                )
+            }
+            item {
+                DataRow(
+                    title = "Restore names & covers",
+                    subtitle = "Match a backup to the groups on this phone",
+                    action = "Import",
+                    onAction = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                )
+            }
+            item {
+                DataRow(
+                    title = "Face index",
+                    subtitle = if (faceIndexing)
+                        "Scanning ${com.ujjaw.lumagallery.work.Indexing.faceDone} of ${com.ujjaw.lumagallery.work.Indexing.faceTotal}…"
+                    else "${faces.size} faces in ${persons.size} groups",
+                    action = if (faceIndexing) null else "Rescan",
+                    onAction = { com.ujjaw.lumagallery.work.IndexScheduler.faces(context) }
+                )
+                if (faceIndexing) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF82B1FF))
+                }
+            }
+            item {
+                DataRow(
+                    title = "Regroup faces",
+                    subtitle = "Rebuild groups from stored vectors — names are kept",
+                    action = if (faceIndexing) null else "Regroup",
+                    onAction = { com.ujjaw.lumagallery.work.IndexScheduler.regroup(context) }
+                )
             }
 
             item { SectionHeader("On-device data") }

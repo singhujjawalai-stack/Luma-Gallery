@@ -78,6 +78,7 @@ import com.ujjaw.lumagallery.ui.components.PersonAvatar
 import com.ujjaw.lumagallery.ui.components.PersonPickerSheet
 import com.ujjaw.lumagallery.ui.components.isNamedPerson
 import com.ujjaw.lumagallery.ui.components.personLabel
+import com.ujjaw.lumagallery.util.repFacesByPerson
 import com.ujjaw.lumagallery.work.IndexScheduler
 import com.ujjaw.lumagallery.work.Indexing
 import kotlinx.coroutines.launch
@@ -167,7 +168,9 @@ fun PeopleScreen(nav: NavHostController) {
             AppDb.db.personDao().delete(pid)
             AvatarStore.delete(p.avatarPath)
         } else {
-            val best = fs.maxByOrNull { (it.r - it.l) * (it.b - it.t) } ?: fs.first()
+            val best = fs.maxWithOrNull(
+                compareBy<FaceEntity> { it.quality }.thenBy { (it.r - it.l) * (it.b - it.t) }
+            ) ?: fs.first()
             AppDb.db.personDao().update(
                 p.copy(
                 count = fs.map { it.mediaUri }.distinct().size,
@@ -249,6 +252,27 @@ fun PeopleScreen(nav: NavHostController) {
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false }
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("Name unnamed groups") },
+                        onClick = {
+                            menuOpen = false
+                            nav.navigate("name_review")
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Find duplicate people") },
+                        onClick = {
+                            menuOpen = false
+                            nav.navigate("merge_review")
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Back up & restore names") },
+                        onClick = {
+                            menuOpen = false
+                            nav.navigate("settings")
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("Regroup faces") },
                         onClick = {
@@ -582,24 +606,6 @@ fun PeopleScreen(nav: NavHostController) {
     }
 }
 
-/**
- * A few candidate faces per person. Faces from photos that still exist come
- * first, so a deleted or cloud-only image can never leave a person with a blank
- * avatar; ties (and the fallback order) go to the largest face.
- */
-private fun repFacesByPerson(
-    faces: List<FaceEntity>,
-    liveUris: Set<String> = emptySet()
-): Map<Long, List<FaceEntity>> =
-    faces.groupBy { it.personId }.mapValues { (_, fs) ->
-        fs.sortedWith(
-            compareByDescending<FaceEntity> { MediaLib.norm(it.mediaUri) in liveUris }
-                .thenByDescending { (it.r - it.l) * (it.b - it.t) }
-        )
-            .distinctBy { MediaLib.norm(it.mediaUri) }
-            .take(6)
-    }
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PersonCard(
@@ -718,6 +724,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
     val rep = remember(faces, liveUris) {
         faces.sortedWith(
             compareByDescending<FaceEntity> { MediaLib.norm(it.mediaUri) in liveUris }
+                .thenByDescending { it.quality }
                 .thenByDescending { (it.r - it.l) * (it.b - it.t) }
         )
             .distinctBy { MediaLib.norm(it.mediaUri) }
@@ -741,7 +748,9 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             AppDb.db.personDao().delete(pid)
             AvatarStore.delete(p.avatarPath)
         } else {
-            val best = fs.maxByOrNull { (it.r - it.l) * (it.b - it.t) } ?: fs.first()
+            val best = fs.maxWithOrNull(
+                compareBy<FaceEntity> { it.quality }.thenBy { (it.r - it.l) * (it.b - it.t) }
+            ) ?: fs.first()
             AppDb.db.personDao().update(
                 p.copy(
                 count = fs.map { it.mediaUri }.distinct().size,

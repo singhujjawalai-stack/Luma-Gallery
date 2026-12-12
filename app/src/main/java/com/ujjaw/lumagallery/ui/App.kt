@@ -62,6 +62,8 @@ import com.ujjaw.lumagallery.ui.screens.EditorScreen
 import com.ujjaw.lumagallery.ui.screens.FavoritesScreen
 import com.ujjaw.lumagallery.ui.screens.HiddenScreen
 import com.ujjaw.lumagallery.ui.screens.MemoryScreen
+import com.ujjaw.lumagallery.ui.screens.MergeSuggestionsScreen
+import com.ujjaw.lumagallery.ui.screens.NameReviewScreen
 import com.ujjaw.lumagallery.ui.screens.PersonScreen
 import com.ujjaw.lumagallery.ui.screens.PeopleScreen
 import com.ujjaw.lumagallery.ui.screens.PhotosScreen
@@ -195,6 +197,8 @@ private fun MainNav() {
                 PersonScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
             }
             composable("memory") { MemoryScreen(nav) }
+            composable("name_review") { NameReviewScreen(nav) }
+            composable("merge_review") { MergeSuggestionsScreen(nav) }
             composable("viewer/{index}") { e ->
                 ViewerScreen(nav, e.arguments?.getString("index")?.toIntOrNull() ?: 0)
             }

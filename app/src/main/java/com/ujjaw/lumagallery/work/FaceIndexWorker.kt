@@ -25,8 +25,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * On-device face indexing and grouping.
@@ -199,6 +201,7 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                             if (existing.embedding == null) {
                                 db.faceDao().setEmbedding(existing.id, emb.toBytes())
                             }
+                            db.faceDao().setQuality(existing.id, faceQuality(f, bmp.width, bmp.height))
                             continue
                         }
 
@@ -212,7 +215,8 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                             t = top / bmp.height.toFloat(),
                             r = (left + w) / bmp.width.toFloat(),
                             b = (top + h) / bmp.height.toFloat(),
-                            embedding = emb.toBytes()
+                            embedding = emb.toBytes(),
+                            quality = faceQuality(f, bmp.width, bmp.height)
                         )
                         if (pending.size >= INSERT_EVERY) {
                             db.faceDao().insertAll(pending)
@@ -522,6 +526,22 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
         refreshPeople(db)
     }
 
+    /**
+     * How suitable a detection is as a group cover: mostly frontal (small yaw
+     * and roll), eyes open, and reasonably large in the frame. Without this the
+     * card just took the biggest box, which often meant a blurry side profile.
+     */
+    private fun faceQuality(face: com.google.mlkit.vision.face.Face, w: Int, h: Int): Float {
+        val yaw = abs(face.headEulerAngleY)
+        val roll = abs(face.headEulerAngleZ)
+        val frontal = (1f - (yaw + roll) / 60f).coerceIn(0f, 1f)
+        val eyes = ((face.leftEyeOpenProbability ?: 0.6f) + (face.rightEyeOpenProbability ?: 0.6f)) / 2f
+        val area = (face.boundingBox.width().toFloat() * face.boundingBox.height()) /
+            (w.toFloat() * h.toFloat())
+        val size = sqrt((area / 0.06f).coerceIn(0f, 1f))
+        return (0.55f * frontal + 0.2f * eyes.coerceIn(0f, 1f) + 0.25f * size).coerceIn(0f, 1f)
+    }
+
     /** Recompute photo counts and avatar faces; drop empty groups. */
     private suspend fun refreshPeople(db: AppDatabase) {
         val byPerson = db.faceDao().allOnce().groupBy { it.personId }
@@ -531,7 +551,10 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 db.personDao().delete(p.id)
                 continue
             }
-            val best = fs.maxByOrNull { (it.r - it.l) * (it.b - it.t) } ?: fs.first()
+            val best = fs.maxWithOrNull(
+                compareBy<FaceEntity> { it.quality }
+                    .thenBy { (it.r - it.l) * (it.b - it.t) }
+            ) ?: fs.first()
             db.personDao().update(
                 p.copy(
                     count = fs.map { it.mediaUri }.distinct().size,
