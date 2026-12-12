@@ -115,6 +115,11 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
         else if (pagerState.currentPage >= items.size) pagerState.scrollToPage(items.size - 1)
     }
 
+    // Recently viewed (local only, capped at 40).
+    LaunchedEffect(pagerState.currentPage, items.size) {
+        items.getOrNull(pagerState.currentPage)?.let { com.ujjaw.lumagallery.util.RecentStore.record(context, it.uri) }
+    }
+
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         // Only treat as deleted when the user actually confirmed the system dialog
         if (result.resultCode == android.app.Activity.RESULT_OK) {

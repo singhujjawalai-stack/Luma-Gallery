@@ -58,6 +58,7 @@ import androidx.navigation.compose.rememberNavController
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.ui.screens.AlbumDetailScreen
 import com.ujjaw.lumagallery.ui.screens.AlbumsScreen
+import com.ujjaw.lumagallery.ui.screens.DuplicatesScreen
 import com.ujjaw.lumagallery.ui.screens.EditorScreen
 import com.ujjaw.lumagallery.ui.screens.FavoritesScreen
 import com.ujjaw.lumagallery.ui.screens.HiddenScreen
@@ -70,6 +71,7 @@ import com.ujjaw.lumagallery.ui.screens.PhotosScreen
 import com.ujjaw.lumagallery.ui.screens.SearchScreen
 import com.ujjaw.lumagallery.ui.screens.SettingsScreen
 import com.ujjaw.lumagallery.ui.screens.TrashScreen
+import com.ujjaw.lumagallery.ui.screens.UserAlbumScreen
 import com.ujjaw.lumagallery.ui.screens.ViewerScreen
 
 private val MAIN_ROUTES = setOf("photos", "albums", "search", "people")
@@ -193,6 +195,10 @@ private fun MainNav() {
             composable("album/{bucketId}") { e ->
                 AlbumDetailScreen(nav, e.arguments?.getString("bucketId")?.toLongOrNull() ?: 0L)
             }
+            composable("ualbum/{id}") { e ->
+                UserAlbumScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
+            }
+            composable("duplicates") { DuplicatesScreen(nav) }
             composable("person/{id}") { e ->
                 PersonScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
             }

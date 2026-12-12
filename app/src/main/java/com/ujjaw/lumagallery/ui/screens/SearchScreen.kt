@@ -1,14 +1,20 @@
 package com.ujjaw.lumagallery.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -32,9 +38,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
@@ -43,6 +52,11 @@ import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.ContentEntity
 import com.ujjaw.lumagallery.ui.ViewerSession
 import com.ujjaw.lumagallery.ui.components.MediaGrid
+import com.ujjaw.lumagallery.ui.components.PersonAvatar
+import com.ujjaw.lumagallery.ui.components.isNamedPerson
+import com.ujjaw.lumagallery.ui.components.personLabel
+import com.ujjaw.lumagallery.util.repFacesByPerson
+import java.util.Calendar
 
 /** Every query word must appear in the image's detected labels or recognized text. */
 private fun contentMatch(row: ContentEntity, query: String): Boolean {
@@ -52,33 +66,90 @@ private fun contentMatch(row: ContentEntity, query: String): Boolean {
     return tokens.all { hay.contains(it) }
 }
 
+private enum class DateFilter(val label: String) {
+    ANY("Any time"),
+    YEAR("This year"),
+    MONTH("This month"),
+    RECENT("Last 30 days")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(nav: NavHostController) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
-    var mode by rememberSaveable { mutableIntStateOf(0) } // 0 = names, 1 = content
+    var mode by rememberSaveable { mutableIntStateOf(0) } // 0 = names, 1 = content, 2 = people
+    var dateFilter by rememberSaveable { mutableStateOf(DateFilter.ANY) }
+    var personId by rememberSaveable { mutableStateOf(-1L) }
 
     val contentRows by AppDb.db.contentDao().all().collectAsState(initial = emptyList())
+    val persons by AppDb.db.personDao().all().collectAsState(initial = emptyList())
+    val faces by AppDb.db.faceDao().allFlow().collectAsState(initial = emptyList())
     val indexing = com.ujjaw.lumagallery.work.Indexing.contentRunning
 
-    val nameResults = remember(query, MediaLib.items) {
-        val q = query.trim()
-        if (q.isEmpty()) MediaLib.items
-        else MediaLib.items.filter { m ->
-            m.name.contains(q, ignoreCase = true) || m.bucketName.contains(q, ignoreCase = true)
+    val namedPeople = remember(persons) {
+        persons.filter { isNamedPerson(it.name) }.sortedBy { personLabel(it.name).lowercase() }
+    }
+    val liveUris = remember(MediaLib.items) { MediaLib.items.map { MediaLib.norm(it.uri) }.toSet() }
+    val reps = remember(faces, liveUris) { repFacesByPerson(faces, liveUris) }
+
+    val cutoff = remember(dateFilter) {
+        when (dateFilter) {
+            DateFilter.ANY -> Long.MIN_VALUE
+            DateFilter.RECENT -> System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+            DateFilter.YEAR -> Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            DateFilter.MONTH -> Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
         }
     }
+    fun inRange(ms: Long): Boolean = ms >= cutoff
 
-    val contentResults = remember(query, contentRows, MediaLib.items) {
+    val nameResults = remember(query, MediaLib.items, cutoff) {
+        val q = query.trim()
+        MediaLib.items
+            .filter { inRange(it.dateTaken) }
+            .filter { m ->
+                q.isEmpty() || m.name.contains(q, ignoreCase = true) || m.bucketName.contains(q, ignoreCase = true)
+            }
+    }
+
+    val contentResults = remember(query, contentRows, MediaLib.items, cutoff) {
         if (query.isBlank()) emptyList()
         else contentRows
             .filter { contentMatch(it, query) }
             .mapNotNull { MediaLib.find(it.mediaUri) }
+            .filter { inRange(it.dateTaken) }
             .distinctBy { it.uri }
     }
 
-    val results = if (mode == 0) nameResults else contentResults
+    val personUris = remember(faces, personId) {
+        if (personId < 0) emptySet()
+        else faces.filter { it.personId == personId }.map { MediaLib.norm(it.mediaUri) }.toSet()
+    }
+    val peopleResults = remember(personUris, MediaLib.items, cutoff) {
+        if (personId < 0) emptyList()
+        else MediaLib.items
+            .filter { MediaLib.norm(it.uri) in personUris && inRange(it.dateTaken) }
+            .distinctBy { it.uri }
+    }
+
+    val results = when (mode) {
+        0 -> nameResults
+        1 -> contentResults
+        else -> peopleResults
+    }
+    val selectedPerson = namedPeople.firstOrNull { it.id == personId }
 
     Column(
         Modifier
@@ -97,7 +168,11 @@ fun SearchScreen(nav: NavHostController) {
             onValueChange = { query = it },
             placeholder = {
                 Text(
-                    if (mode == 0) "Search file names and folders" else "Search what's in your photos…",
+                    when (mode) {
+                        0 -> "Search file names and folders"
+                        1 -> "Search what's in your photos…"
+                        else -> "Or search names below"
+                    },
                     color = Color.Gray
                 )
             },
@@ -128,7 +203,7 @@ fun SearchScreen(nav: NavHostController) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf("Names" to 0, "Content" to 1).forEach { (label, v) ->
+            listOf("Names" to 0, "Content" to 1, "People" to 2).forEach { (label, v) ->
                 FilterChip(
                     selected = mode == v,
                     onClick = { mode = v },
@@ -144,6 +219,58 @@ fun SearchScreen(nav: NavHostController) {
             }
             if (indexing) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF82B1FF))
+            }
+        }
+        // Date filter: applies to every mode, so "people in 2023" or "last month" works.
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(DateFilter.values().toList()) { filter ->
+                val sel = dateFilter == filter
+                Text(
+                    filter.label,
+                    color = if (sel) Color.Black else Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (sel) Color(0xFF82B1FF) else Color(0xFF1B1B24))
+                        .clickable { dateFilter = filter }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        if (mode == 2 && namedPeople.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(namedPeople, key = { it.id }) { person ->
+                    val sel = person.id == personId
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(72.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .then(
+                                if (sel) Modifier.border(2.dp, Color(0xFF82B1FF), RoundedCornerShape(12.dp))
+                                else Modifier
+                            )
+                            .clickable { personId = if (sel) -1L else person.id }
+                            .padding(vertical = 6.dp)
+                    ) {
+                        PersonAvatar(person, reps[person.id].orEmpty(), 52.dp)
+                        Text(
+                            personLabel(person.name),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -168,7 +295,7 @@ fun SearchScreen(nav: NavHostController) {
                         "Reading text and objects from your photos, right on this device.",
                         color = Color.Gray,
                         fontSize = 13.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 6.dp)
                     )
                 } else {
@@ -182,7 +309,7 @@ fun SearchScreen(nav: NavHostController) {
                         "Find photos by what they contain — like \"red ball\" or any text in a picture. Everything is analyzed on your phone; nothing goes online.",
                         color = Color.Gray,
                         fontSize = 13.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 6.dp)
                     )
                     Button(
@@ -193,6 +320,30 @@ fun SearchScreen(nav: NavHostController) {
                     ) { Text("Index photos") }
                 }
             }
+        } else if (mode == 2 && selectedPerson == null) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    if (namedPeople.isEmpty()) "No named people yet" else "Pick a person",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp
+                )
+                Text(
+                    if (namedPeople.isEmpty())
+                        "Name your face groups in the People tab, then find every photo of someone here."
+                    else "Tap a face above to see every photo of that person, filtered by date.",
+                    color = Color.Gray,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
         } else if (results.isEmpty()) {
             if (mode == 1 && query.isBlank() && contentRows.isNotEmpty()) {
                 EmptyView(
@@ -202,8 +353,11 @@ fun SearchScreen(nav: NavHostController) {
             } else {
                 EmptyView(
                     "No results",
-                    if (mode == 1) "Try another word, or check that indexing has finished."
-                    else "Try a different search term."
+                    when (mode) {
+                        1 -> "Try another word, or check that indexing has finished."
+                        2 -> "No photos of ${selectedPerson?.let { personLabel(it.name) } ?: "this person"} in that date range."
+                        else -> "Try a different search term."
+                    }
                 )
             }
         } else {

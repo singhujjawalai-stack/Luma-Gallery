@@ -27,8 +27,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -43,6 +47,8 @@ import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +80,7 @@ import com.ujjaw.lumagallery.data.SettingsStore
 import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.FavoriteEntity
 import com.ujjaw.lumagallery.data.db.HiddenItemEntity
+import com.ujjaw.lumagallery.data.db.UserAlbumItemEntity
 import com.ujjaw.lumagallery.util.applyWallpaper
 import com.ujjaw.lumagallery.util.dayLabel
 import com.ujjaw.lumagallery.util.formatDuration
@@ -124,6 +131,12 @@ fun MediaGrid(
     // Multi-select
     var selecting by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<String>() }
+
+    // Custom albums (DB-backed) for "Add to album"
+    val userAlbums by AppDb.db.userAlbumDao().all().collectAsState(initial = emptyList())
+    var albumPicker by remember { mutableStateOf(false) }
+    var newAlbumForSelection by remember { mutableStateOf(false) }
+    var newAlbumName by remember { mutableStateOf("") }
 
     // Pinch -> columns
     val pinchAcc = remember { mutableFloatStateOf(1f) }
@@ -191,6 +204,14 @@ fun MediaGrid(
                         if (item.uri !in selected) selected.add(item.uri)
                     }) { Text("Select", color = Color(0xFF82B1FF)) }
 
+                    TextButton(onClick = {
+                        actionItem = null
+                        selecting = true
+                        selected.clear()
+                        selected.add(item.uri)
+                        albumPicker = true
+                    }) { Text("Add to album", color = Color.White) }
+
                     if (!item.isVideo && onEdit != null) {
                         TextButton(onClick = {
                             actionItem = null
@@ -248,6 +269,97 @@ fun MediaGrid(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Share"))
+    }
+
+    fun addSelectedToAlbum(albumId: Long) {
+        val picked = items.filter { it.uri in selected }
+        if (picked.isEmpty()) return
+        scope.launch {
+            AppDb.db.userAlbumDao().add(picked.map { UserAlbumItemEntity(albumId, it.uri) })
+            Toast.makeText(
+                context,
+                "Added ${picked.size} to album",
+                Toast.LENGTH_SHORT
+            ).show()
+            albumPicker = false
+            selecting = false
+            selected.clear()
+        }
+    }
+
+    if (albumPicker) {
+        AlertDialog(
+            onDismissRequest = { albumPicker = false },
+            containerColor = Color(0xFF16161E),
+            title = { Text("Add to album", color = Color.White) },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (userAlbums.isEmpty()) {
+                        Text("No albums yet — create one below.", color = Color.Gray, fontSize = 13.sp)
+                    }
+                    userAlbums.forEach { album ->
+                        TextButton(onClick = { addSelectedToAlbum(album.id) }) {
+                            Text(album.name, color = Color.White)
+                        }
+                    }
+                    TextButton(onClick = {
+                        albumPicker = false
+                        newAlbumName = ""
+                        newAlbumForSelection = true
+                    }) { Text("New album…", color = Color(0xFF82B1FF)) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { albumPicker = false }) { Text("Cancel", color = Color.Gray) }
+            }
+        )
+    }
+
+    if (newAlbumForSelection) {
+        AlertDialog(
+            onDismissRequest = { newAlbumForSelection = false },
+            containerColor = Color(0xFF16161E),
+            title = { Text("New album", color = Color.White) },
+            text = {
+                OutlinedTextField(
+                    value = newAlbumName,
+                    onValueChange = { newAlbumName = it },
+                    singleLine = true,
+                    placeholder = { Text("Album name", color = Color(0xFF6E7385)) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = Color(0xFF82B1FF),
+                        focusedBorderColor = Color(0xFF82B1FF),
+                        unfocusedBorderColor = Color(0xFF2E2E3A)
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newAlbumName.trim()
+                    if (name.isNotEmpty()) {
+                        scope.launch {
+                            val id = AppDb.db.userAlbumDao().insert(
+                                com.ujjaw.lumagallery.data.db.UserAlbumEntity(name = name)
+                            )
+                            newAlbumForSelection = false
+                            addSelectedToAlbum(id)
+                        }
+                    }
+                }) { Text("Create", color = Color(0xFF82B1FF)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { newAlbumForSelection = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            }
+        )
     }
 
     Box(modifier) {
@@ -369,6 +481,9 @@ fun MediaGrid(
                         .padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    IconButton(onClick = { albumPicker = true }) {
+                        Icon(Icons.Filled.Add, "Add to album", tint = Color.White)
+                    }
                     IconButton(onClick = { shareSelected() }) {
                         Icon(Icons.Filled.Share, "Share selected", tint = Color.White)
                     }

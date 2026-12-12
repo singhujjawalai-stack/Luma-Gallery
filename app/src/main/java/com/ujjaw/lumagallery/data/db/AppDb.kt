@@ -317,6 +317,9 @@ interface UserAlbumDao {
     @Query("SELECT * FROM user_album_items WHERE albumId = :albumId ORDER BY addedAt DESC")
     fun items(albumId: Long): Flow<List<UserAlbumItemEntity>>
 
+    @Query("SELECT * FROM user_album_items ORDER BY addedAt DESC")
+    fun allItems(): Flow<List<UserAlbumItemEntity>>
+
     @Query("SELECT * FROM user_album_items WHERE albumId = :albumId ORDER BY addedAt DESC")
     suspend fun itemsOnce(albumId: Long): List<UserAlbumItemEntity>
 

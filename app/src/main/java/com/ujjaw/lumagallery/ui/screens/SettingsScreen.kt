@@ -296,6 +296,13 @@ fun SettingsScreen(nav: NavHostController) {
                 )
             }
 
+            item {
+                NavRow(
+                    title = "Find duplicates",
+                    subtitle = "Photos that look the same, grouped on-device"
+                ) { nav.navigate("duplicates") }
+            }
+
             item { SectionHeader("About") }
             item {
                 Text(

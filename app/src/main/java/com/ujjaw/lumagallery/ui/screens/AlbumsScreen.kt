@@ -1,7 +1,9 @@
 package com.ujjaw.lumagallery.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,24 +16,37 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,16 +66,34 @@ import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.SettingsStore
 import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.HiddenFolderEntity
+import com.ujjaw.lumagallery.data.db.UserAlbumEntity
 import com.ujjaw.lumagallery.ui.ViewerSession
 import com.ujjaw.lumagallery.ui.components.MediaGrid
 import com.ujjaw.lumagallery.ui.components.pinchToZoomSteps
 import kotlinx.coroutines.launch
 
+private val AlbumAccent = Color(0xFF82B1FF)
+
 @Composable
 fun AlbumsScreen(nav: NavHostController) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val albums = remember(MediaLib.items) { MediaLib.albumsOf(MediaLib.items) }
     val favs by AppDb.db.favoriteDao().all().collectAsState(initial = emptyList())
     val hidden by AppDb.db.hiddenDao().all().collectAsState(initial = emptyList())
+    val customAlbums by AppDb.db.userAlbumDao().all().collectAsState(initial = emptyList())
+    val customItems by AppDb.db.userAlbumDao().allItems().collectAsState(initial = emptyList())
+    val customCovers = remember(customItems) {
+        customItems.groupBy { it.albumId }.mapValues { it.value.firstOrNull { row -> MediaLib.find(row.uri) != null }?.uri }
+    }
+    val customCounts = remember(customItems) {
+        customItems.groupBy { it.albumId }.mapValues { (_, rows) -> rows.count { MediaLib.find(it.uri) != null } }
+    }
+
+    var newAlbumDialog by remember { mutableStateOf(false) }
+    var newAlbumName by remember { mutableStateOf("") }
+    var renamingAlbum by remember { mutableStateOf<UserAlbumEntity?>(null) }
+    var deletingAlbum by remember { mutableStateOf<UserAlbumEntity?>(null) }
 
     Column(
         Modifier
@@ -80,6 +113,12 @@ fun AlbumsScreen(nav: NavHostController) {
                 fontSize = 26.sp,
                 modifier = Modifier.weight(1f)
             )
+            IconButton(onClick = {
+                newAlbumName = ""
+                newAlbumDialog = true
+            }) {
+                Icon(Icons.Filled.Add, "Create album", tint = Color.White)
+            }
             IconButton(onClick = { nav.navigate("search") }) {
                 Icon(Icons.Filled.Search, "Search", tint = Color.White)
             }
@@ -94,8 +133,8 @@ fun AlbumsScreen(nav: NavHostController) {
         ) {
             PinCard("Favorites", favs.size, Icons.Filled.Favorite, Modifier.weight(1f)) { nav.navigate("favorites") }
         }
-        if (albums.isEmpty()) {
-            EmptyView("No albums", "Albums are created from the folders on your device.")
+        if (albums.isEmpty() && customAlbums.isEmpty()) {
+            EmptyView("No albums", "Create an album or pick photos from your folders.")
         } else {
             val pinchAcc = remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
             LazyVerticalGrid(
@@ -116,12 +155,133 @@ fun AlbumsScreen(nav: NavHostController) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(albums, key = { it.bucketId }) { album ->
-                    AlbumCard(album) { nav.navigate("album/${album.bucketId}") }
+                if (customAlbums.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "My albums",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                    items(customAlbums, key = { "u_${it.id}" }) { album ->
+                        UserAlbumCard(
+                            album = album,
+                            coverUri = customCovers[album.id],
+                            count = customCounts[album.id] ?: 0,
+                            onClick = { nav.navigate("ualbum/${album.id}") },
+                            onLongClick = { renamingAlbum = album }
+                        )
+                    }
+                }
+                if (albums.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "Folders",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                    items(albums, key = { "f_${it.bucketId}" }) { album ->
+                        AlbumCard(album) { nav.navigate("album/${album.bucketId}") }
+                    }
                 }
             }
         }
     }
+
+    if (newAlbumDialog) {
+        AlbumNameDialog(
+            title = "New album",
+            initial = newAlbumName,
+            confirm = "Create",
+            onDismiss = { newAlbumDialog = false }
+        ) { name ->
+            scope.launch {
+                AppDb.db.userAlbumDao().insert(UserAlbumEntity(name = name))
+            }
+            newAlbumDialog = false
+        }
+    }
+
+    renamingAlbum?.let { album ->
+        AlbumNameDialog(
+            title = "Rename album",
+            initial = album.name,
+            confirm = "Save",
+            onDismiss = { renamingAlbum = null }
+        ) { name ->
+            scope.launch { AppDb.db.userAlbumDao().rename(album.id, name) }
+            renamingAlbum = null
+        }
+    }
+
+    deletingAlbum?.let { album ->
+        AlertDialog(
+            onDismissRequest = { deletingAlbum = null },
+            containerColor = Color(0xFF16161E),
+            title = { Text("Delete album?", color = Color.White) },
+            text = {
+                Text(
+                    "\"${album.name}\" will be removed. The photos themselves stay on your phone.",
+                    color = Color.Gray,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { AppDb.db.userAlbumDao().delete(album.id) }
+                    deletingAlbum = null
+                }) { Text("Delete", color = Color(0xFFFF5252)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingAlbum = null }) { Text("Cancel", color = Color.Gray) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AlbumNameDialog(
+    title: String,
+    initial: String,
+    confirm: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var text by remember(initial) { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF16161E),
+        title = { Text(title, color = Color.White) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                placeholder = { Text("Album name", color = Color(0xFF6E7385)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = AlbumAccent,
+                    focusedBorderColor = AlbumAccent,
+                    unfocusedBorderColor = Color(0xFF2E2E3A)
+                )
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val name = text.trim()
+                if (name.isNotEmpty()) onConfirm(name)
+            }) { Text(confirm, color = AlbumAccent) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = Color.Gray) }
+        }
+    )
 }
 
 @Composable
@@ -135,9 +295,63 @@ private fun PinCard(label: String, count: Int, icon: androidx.compose.ui.graphic
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = Color(0xFF82B1FF), modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = AlbumAccent, modifier = Modifier.size(18.dp))
             androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
             Text("$label ($count)", color = Color.White, fontSize = 13.sp)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun UserAlbumCard(
+    album: UserAlbumEntity,
+    coverUri: String?,
+    count: Int,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val isVideo = remember(coverUri) { coverUri?.let { MediaLib.find(it)?.isVideo } ?: false }
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        if (coverUri == null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF1B1B24)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.PhotoLibrary, null, tint = Color(0xFF4A4A5A), modifier = Modifier.size(40.dp))
+            }
+        } else {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(coverUri)
+                    .apply { if (isVideo) decoderFactory(VideoFrameDecoder.Factory()) }
+                    .build(),
+                contentDescription = album.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)),
+                        startY = 120f
+                    )
+                )
+        )
+        Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+            Text(album.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
+            Text("$count items", color = Color(0xFFCCCCCC), fontSize = 12.sp)
         }
     }
 }
@@ -228,5 +442,114 @@ fun AlbumDetailScreen(nav: NavHostController, bucketId: Long) {
                 modifier = Modifier.weight(1f)
             )
         }
+    }
+}
+
+/** A user-created album: an explicit set of photos, not a device folder. */
+@Composable
+fun UserAlbumScreen(nav: NavHostController, albumId: Long) {
+    val scope = rememberCoroutineScope()
+    val albums by AppDb.db.userAlbumDao().all().collectAsState(initial = emptyList())
+    val rows by AppDb.db.userAlbumDao().items(albumId).collectAsState(initial = emptyList())
+    val album = albums.firstOrNull { it.id == albumId }
+    val items = remember(rows, MediaLib.items) {
+        val byUri = MediaLib.items.associateBy { MediaLib.norm(it.uri) }
+        rows.mapNotNull { byUri[MediaLib.norm(it.uri)] }.distinctBy { it.uri }
+    }
+    var menuOpen by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { nav.popBackStack() }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+            }
+            Text(
+                "${album?.name ?: "Album"} · ${items.size}",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 17.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, "Album options", tint = Color.White)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Rename album") },
+                        onClick = { menuOpen = false; renaming = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete album") },
+                        onClick = { menuOpen = false; deleting = true }
+                    )
+                }
+            }
+        }
+        if (items.isEmpty()) {
+            EmptyView(
+                "Album is empty",
+                "Long-press photos anywhere in the gallery and choose Add to album."
+            )
+        } else {
+            MediaGrid(
+                items = items,
+                onOpen = { idx ->
+                    ViewerSession.items.clear()
+                    ViewerSession.items.addAll(items)
+                    nav.navigate("viewer/$idx")
+                },
+                onEdit = { item -> nav.navigate("editor/${item.id}") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+
+    if (renaming && album != null) {
+        AlbumNameDialog(
+            title = "Rename album",
+            initial = album.name,
+            confirm = "Save",
+            onDismiss = { renaming = false }
+        ) { name ->
+            scope.launch { AppDb.db.userAlbumDao().rename(album.id, name) }
+            renaming = false
+        }
+    }
+
+    if (deleting && album != null) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            containerColor = Color(0xFF16161E),
+            title = { Text("Delete album?", color = Color.White) },
+            text = {
+                Text(
+                    "The photos stay on your phone — only the album is removed.",
+                    color = Color.Gray,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { AppDb.db.userAlbumDao().delete(album.id) }
+                    deleting = false
+                    nav.popBackStack()
+                }) { Text("Delete", color = Color(0xFFFF5252)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = false }) { Text("Cancel", color = Color.Gray) }
+            }
+        )
     }
 }

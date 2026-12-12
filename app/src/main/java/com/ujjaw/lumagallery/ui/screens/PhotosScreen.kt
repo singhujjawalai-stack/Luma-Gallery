@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,13 +43,19 @@ import com.ujjaw.lumagallery.ui.MemorySession
 import com.ujjaw.lumagallery.ui.ViewerSession
 import com.ujjaw.lumagallery.ui.components.MediaGrid
 import com.ujjaw.lumagallery.util.MemoryGroup
+import com.ujjaw.lumagallery.util.RecentStore
 import com.ujjaw.lumagallery.util.monthMemories
 import com.ujjaw.lumagallery.util.onThisDay
 
 @Composable
 fun PhotosScreen(nav: NavHostController) {
+    val context = LocalContext.current
     val items = MediaLib.items
     var kind by remember { mutableIntStateOf(0) } // 0 = all, 1 = photos, 2 = videos
+    LaunchedEffect(Unit) { RecentStore.load(context) }
+    val recent = remember(RecentStore.uris, items) {
+        RecentStore.uris.mapNotNull { MediaLib.find(it) }.distinctBy { it.uri }.take(24)
+    }
     val filtered = remember(items, kind) {
         when (kind) {
             1 -> items.filter { !it.isVideo }
@@ -108,6 +116,9 @@ fun PhotosScreen(nav: NavHostController) {
         } else {
             val memories = remember(filtered) { onThisDay(filtered) }
             val months = remember(filtered) { monthMemories(filtered) }
+            if (recent.isNotEmpty()) {
+                RecentRow(recent, nav)
+            }
             if (memories.isNotEmpty()) {
                 MemoryRow("On this day", memories, nav)
             }
@@ -125,6 +136,44 @@ fun PhotosScreen(nav: NavHostController) {
                 modifier = Modifier.weight(1f),
                 bottomPad = 96.dp
             )
+        }
+    }
+}
+
+@Composable
+private fun RecentRow(items: List<com.ujjaw.lumagallery.data.MediaItem>, nav: NavHostController) {
+    Column(Modifier.padding(top = 8.dp)) {
+        Text(
+            text = "Recently viewed",
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+        )
+        LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(items, key = { it.uri }) { item ->
+                Box(
+                    Modifier
+                        .width(84.dp)
+                        .height(84.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            ViewerSession.items.clear()
+                            ViewerSession.items.addAll(items)
+                            nav.navigate("viewer/${items.indexOf(item)}")
+                        }
+                ) {
+                    AsyncImage(
+                        model = item.uri,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         }
     }
 }
