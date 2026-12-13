@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,8 +16,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,18 +34,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TimeBar as ExoTimeBar
+import com.ujjaw.lumagallery.util.SeekThumbCache
 import com.ujjaw.lumagallery.util.VideoProgressStore
+import com.ujjaw.lumagallery.util.extractSeekFrame
+import com.ujjaw.lumagallery.util.formatDuration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -57,6 +73,9 @@ private fun Context.findActivity(): Activity? {
 
 /** What the side bar shows while the user swipes. */
 private data class LevelState(val brightness: Boolean, val percent: Float)
+
+/** What the seek-bar tooltip shows while the user drags the bar. */
+private data class ScrubState(val fraction: Float, val positionMs: Long)
 
 /**
  * FrameLayout around the player that catches vertical swipes: the left half
@@ -139,8 +158,40 @@ fun VideoPlayer(
     onEnded: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val ended by rememberUpdatedState(onEnded)
     var level by remember { mutableStateOf<LevelState?>(null) }
+
+    // Seek-bar preview: while the user drags the bar, show the still at that
+    // point in an overflow tooltip above the finger and pause playback, so
+    // the picture does not fight the drag. Playback resumes on release.
+    var scrub by remember { mutableStateOf<ScrubState?>(null) }
+    var scrubThumb by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var scrubXpx by remember { mutableStateOf(0) }
+    var playerWidthPx by remember { mutableStateOf(0) }
+    var wasPlayingBeforeScrub by remember { mutableStateOf(false) }
+    var scrubGen by remember { mutableStateOf(0) }
+    LaunchedEffect(scrub?.positionMs) {
+        val s = scrub ?: run { scrubThumb = null; return@LaunchedEffect }
+        scrubGen++
+        val gen = scrubGen
+        // Wait for the finger to settle before asking the decoder for a still:
+        // extracting on every move event pegs a codec thread and the picture
+        // never lands during a fast drag.
+        delay(120)
+        if (scrubGen != gen || scrub == null) return@LaunchedEffect
+        val bucket = (s.positionMs / 1500L).toInt()
+        val cached = SeekThumbCache.get(uri, bucket)
+        if (cached != null) {
+            scrubThumb = cached
+            return@LaunchedEffect
+        }
+        val frame = extractSeekFrame(context, uri, s.positionMs) ?: return@LaunchedEffect
+        SeekThumbCache.put(uri, bucket, frame)
+        if (scrubGen == gen && scrub != null && kotlin.math.abs(scrub!!.positionMs - s.positionMs) <= 1500L) {
+            scrubThumb = frame
+        }
+    }
     LaunchedEffect(level) {
         if (level != null) {
             delay(700)
@@ -240,6 +291,7 @@ fun VideoPlayer(
                             ) / 255f
                         }
                         level = LevelState(true, dragStart[0] * 100f)
+                        // (see the about line above)
                     } else if (audio != null) {
                         dragStartVol[0] = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -270,9 +322,83 @@ fun VideoPlayer(
             update = { layout ->
                 val playerView = layout.getChildAt(0) as? PlayerView
                 if (playerView?.player !== exoPlayer) playerView?.player = exoPlayer
+                // Find the built-in seek bar and listen for scrubbing, so the
+                // frame at the drag point can be previewed while dragging.
+                val timeBar = findTimeBar(playerView)
+                if (timeBar != null && timeBar.getTag(SCRUB_TAG) !== exoPlayer) {
+                    timeBar.setTag(SCRUB_TAG, exoPlayer)
+                    timeBar.addListener(object : ExoTimeBar.OnScrubListener {
+                        override fun onScrubStart(timeBar: ExoTimeBar, position: Long) {
+                            wasPlayingBeforeScrub = exoPlayer.isPlaying
+                            if (wasPlayingBeforeScrub) exoPlayer.pause()
+                            val d = exoPlayer.duration.coerceAtLeast(1L)
+                            scrub = ScrubState((position.toFloat() / d).coerceIn(0f, 1f), position)
+                            scrubXpx = (position.toFloat() / d * playerWidthPx).roundToInt()
+                        }
+
+                        override fun onScrubMove(timeBar: ExoTimeBar, position: Long) {
+                            val d = exoPlayer.duration.coerceAtLeast(1L)
+                            scrub = ScrubState((position.toFloat() / d).coerceIn(0f, 1f), position)
+                            scrubXpx = (position.toFloat() / d * playerWidthPx).roundToInt()
+                        }
+
+                        override fun onScrubStop(timeBar: ExoTimeBar, position: Long, canceled: Boolean) {
+                            scrub = null
+                            scrubThumb = null
+                            if (!canceled) exoPlayer.seekTo(position)
+                            if (wasPlayingBeforeScrub) exoPlayer.play()
+                        }
+                    })
+                }
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { playerWidthPx = it.size.width }
         )
+        // Frame preview above the finger while the seek bar is dragged.
+        scrub?.let { s ->
+            val thumbWidthDp = 132.dp
+            val thumbPx = with(density) { thumbWidthDp.toPx().roundToInt() }
+            val leftPx = (scrubXpx - thumbPx / 2).coerceIn(0, (playerWidthPx - thumbPx).coerceAtLeast(0))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .offset { IntOffset(leftPx, 0) }
+                    .padding(bottom = 92.dp)
+                    .width(thumbWidthDp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.75f))
+                    .padding(6.dp)
+            ) {
+                val still = scrubThumb
+                if (still != null) {
+                    Image(
+                        bitmap = still.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .width(thumbWidthDp)
+                            .height(74.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .width(thumbWidthDp)
+                            .height(74.dp)
+                            .background(Color(0xFF2A2A33))
+                    )
+                }
+                Text(
+                    text = formatDuration(s.positionMs),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+        }
         level?.let { lv ->
             val percent = lv.percent.roundToInt().coerceIn(0, 100)
             Column(
@@ -317,4 +443,19 @@ fun VideoPlayer(
             }
         }
     }
+}
+
+private const val SCRUB_TAG = 0x6C756D61
+
+/** Finds the player's built-in seek bar inside its controller view tree. */
+private fun findTimeBar(root: View?): DefaultTimeBar? {
+    if (root == null) return null
+    if (root is DefaultTimeBar) return root
+    if (root is android.view.ViewGroup) {
+        for (i in 0 until root.childCount) {
+            val found = findTimeBar(root.getChildAt(i))
+            if (found != null) return found
+        }
+    }
+    return null
 }

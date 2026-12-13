@@ -21,16 +21,36 @@ import com.ujjaw.lumagallery.data.SettingsStore
  */
 object IndexScheduler {
 
+    // onResume fires on every screen change; re-checking WorkManager that often
+    // is wasted work. At most one schedule attempt per worker per 30 s.
+    @Volatile private var lastContentMs = 0L
+    @Volatile private var lastFacesMs = 0L
+
     fun content(context: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastContentMs < 30_000L) return
+        lastContentMs = now
         schedule(context, "content_index", Indexing.contentRunning) {
             OneTimeWorkRequestBuilder<ContentIndexWorker>()
         }
     }
 
     fun faces(context: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastFacesMs < 30_000L) return
+        lastFacesMs = now
         schedule(context, "face_index", Indexing.faceRunning) {
             OneTimeWorkRequestBuilder<FaceIndexWorker>()
         }
+    }
+
+    /** Queues the next slice of content indexing behind the running worker. */
+    fun contentNext(context: Context) {
+        val wm = WorkManager.getInstance(context.applicationContext)
+        val req = OneTimeWorkRequestBuilder<ContentIndexWorker>()
+            .setConstraints(constraints())
+            .build()
+        wm.enqueueUniqueWork("content_index", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
 
     /**

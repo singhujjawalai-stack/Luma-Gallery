@@ -18,6 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -33,11 +35,21 @@ object MediaLib {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // One load at a time: the screen, the resume hook and the indexing workers all
+    // ask for the library, and overlapping loads re-queried MediaStore for nothing.
+    private val loadMutex = Mutex()
+
+    @Volatile
+    private var lastLoadMs = 0L
+
     fun refresh(context: Context) {
         scope.launch { loadSync(context) }
     }
 
-    suspend fun loadSync(context: Context) {
+    suspend fun loadSync(context: Context, force: Boolean = false) {
+        if (!force && loaded && System.currentTimeMillis() - lastLoadMs < 10_000L) return
+        loadMutex.withLock {
+        if (!force && loaded && System.currentTimeMillis() - lastLoadMs < 10_000L) return@withLock
         val hiddenFolders = try {
             AppDb.db.hiddenDao().allOnce().map { it.bucketId }.toSet()
         } catch (e: Exception) {
@@ -58,6 +70,8 @@ object MediaLib {
             "loaded ${allItems.size} items, ${trashed.size} trashed"
         )
         loaded = true
+        lastLoadMs = System.currentTimeMillis()
+        }
     }
 
     fun find(uri: String): MediaItem? = items.firstOrNull { norm(it.uri) == norm(uri) }

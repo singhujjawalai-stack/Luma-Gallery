@@ -232,6 +232,9 @@ interface ContentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(e: ContentEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<ContentEntity>)
+
     @Query("DELETE FROM content_index")
     suspend fun clear()
 }

@@ -42,15 +42,23 @@ class FaceEmbedder(context: Context) : Closeable {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
     init {
-        val model = context.assets.open(MODEL).use { it.readBytes() }
-        val mapped = ByteBuffer.allocateDirect(model.size).order(ByteOrder.nativeOrder())
-        mapped.put(model)
-        mapped.rewind()
-
-        interpreter = Interpreter(
-            mapped,
-            Interpreter.Options().apply { setNumThreads(2) }
-        )
+        val opts = Interpreter.Options().apply { setNumThreads(4) }
+        interpreter = try {
+            // Memory-map straight from the APK asset: no full copy of the model
+            // into the heap on every worker start. The APK bundles the .tflite
+            // uncompressed (noCompress) precisely so this works.
+            context.assets.openFd(MODEL).use { fd ->
+                val mapped = java.io.FileInputStream(fd.fileDescriptor).channel
+                    .map(java.nio.channels.FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.length)
+                Interpreter(mapped, opts)
+            }
+        } catch (e: Exception) {
+            val model = context.assets.open(MODEL).use { it.readBytes() }
+            val mapped = ByteBuffer.allocateDirect(model.size).order(ByteOrder.nativeOrder())
+            mapped.put(model)
+            mapped.rewind()
+            Interpreter(mapped, opts)
+        }
         val inShape = interpreter.getInputTensor(0).shape()
         side = inShape[1]
         val outShape = interpreter.getOutputTensor(0).shape()

@@ -13,6 +13,9 @@ import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.ContentEntity
 import com.ujjaw.lumagallery.util.decodeScaled
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
@@ -27,6 +30,14 @@ import kotlin.coroutines.cancellation.CancellationException
  * run fully on-device — no photo or result ever leaves the phone.
  */
 class ContentIndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    companion object {
+        /** Photos per run. More than this waits for the next launch or the next
+         *  chained run, so one big backlog never hogs the phone for minutes. */
+        private const val BATCH = 600
+        /** Rows written per database call and per chained continuation. */
+        private const val WRITE_EVERY = 40
+    }
 
     override suspend fun doWork(): Result {
         val db = AppDb.db
@@ -44,7 +55,7 @@ class ContentIndexWorker(context: Context, params: WorkerParameters) : Coroutine
         // in later runs instead of being permanently skipped by the 1500 cap).
         val images = media
             .filter { !it.isVideo && MediaLib.norm(it.uri) !in indexed }
-            .take(1500)
+            .take(BATCH)
 
         android.util.Log.d(
             "ContentIndexWorker",
@@ -59,6 +70,15 @@ class ContentIndexWorker(context: Context, params: WorkerParameters) : Coroutine
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
 
+        val pending = mutableListOf<ContentEntity>()
+
+        suspend fun flush() {
+            if (pending.isNotEmpty()) {
+                db.contentDao().upsertAll(pending)
+                pending.clear()
+            }
+        }
+
         Indexing.contentRunning = true
         try {
             for (m in images) {
@@ -70,47 +90,56 @@ class ContentIndexWorker(context: Context, params: WorkerParameters) : Coroutine
                 if (bmp == null) {
                     // Unreadable (e.g. cloud-only) — record an empty entry so it isn't
                     // retried on every launch (which would keep the spinner alive).
-                    db.contentDao().upsert(ContentEntity(mediaUri = m.uri, text = "", labels = ""))
+                    pending += ContentEntity(mediaUri = m.uri, text = "", labels = "")
+                    if (pending.size >= WRITE_EVERY) flush()
                     continue
                 }
                 try {
                     val input = InputImage.fromBitmap(bmp, 0)
 
-                    val text = try {
-                        recognizer.process(input).await()
-                            .text
-                            .replace(Regex("\\s+"), " ")
-                            .trim()
-                            .take(2000)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        ""
-                    }
-
-                    val labels = try {
-                        labeler.process(input).await()
-                            .sortedByDescending { it.confidence }
-                            .take(8)
-                            .joinToString(",") { "${it.text}:${(it.confidence * 100).toInt()}" }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        ""
+                    // OCR and labeling run in parallel on the same picture; both are
+                    // async ML Kit calls, so this nearly halves the wait per photo.
+                    val (text, labels) = coroutineScope {
+                        val textDeferred = async {
+                            try {
+                                recognizer.process(input).await()
+                                    .text
+                                    .replace(Regex("\\s+"), " ")
+                                    .trim()
+                                    .take(2000)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                ""
+                            }
+                        }
+                        val labelsDeferred = async {
+                            try {
+                                labeler.process(input).await()
+                                    .sortedByDescending { it.confidence }
+                                    .take(8)
+                                    .joinToString(",") { "${it.text}:${(it.confidence * 100).toInt()}" }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                ""
+                            }
+                        }
+                        textDeferred.await() to labelsDeferred.await()
                     }
 
                     // Store even when nothing was recognized, so images without text or
                     // recognizable objects aren't re-processed on every launch.
-                    db.contentDao().upsert(ContentEntity(mediaUri = m.uri, text = text, labels = labels))
+                    pending += ContentEntity(mediaUri = m.uri, text = text, labels = labels)
+                    if (pending.size >= WRITE_EVERY) flush()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     // Unreadable/failed image — still record it, otherwise it would be
                     // retried on every launch and keep the "indexing" spinner alive.
                     try {
-                        db.contentDao().upsert(
-                            ContentEntity(mediaUri = m.uri, text = "", labels = "")
-                        )
+                        pending += ContentEntity(mediaUri = m.uri, text = "", labels = "")
+                        if (pending.size >= WRITE_EVERY) flush()
                     } catch (ignored: Exception) {
                     }
                 } finally {
@@ -119,10 +148,14 @@ class ContentIndexWorker(context: Context, params: WorkerParameters) : Coroutine
                 }
             }
         } finally {
+            try { flush() } catch (e: CancellationException) { throw e } catch (ignored: Exception) {}
             recognizer.close()
             labeler.close()
             Indexing.contentRunning = false
         }
+
+        // More photos than one batch: queue the next slice to run right after this.
+        if (images.size >= BATCH) IndexScheduler.contentNext(ctx)
 
         android.util.Log.d("ContentIndexWorker", "done: ${images.size} images scanned, ${indexed.size} already indexed")
         return Result.success()

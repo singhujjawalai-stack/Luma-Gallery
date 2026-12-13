@@ -12,8 +12,6 @@ import com.ujjaw.lumagallery.ui.StartRoute
 import com.ujjaw.lumagallery.ui.theme.LumaTheme
 import com.ujjaw.lumagallery.widget.PhotoWidgetProvider
 import com.ujjaw.lumagallery.work.IndexScheduler
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,7 +77,9 @@ class MainActivity : FragmentActivity() {
     private fun resetPeopleOnce() {
         val prefs = getSharedPreferences("luma", Context.MODE_PRIVATE)
         if (prefs.getBoolean("people_v4", false)) return
-        runBlocking(Dispatchers.IO) {
+        // Off the main thread: this used to block the first frame on cold start.
+        Thread {
+            kotlinx.coroutines.runBlocking {
             try {
                 val db = AppDb.db
                 // Keep the names the user typed as suggestions for the rebuild,
@@ -97,8 +97,9 @@ class MainActivity : FragmentActivity() {
             } catch (e: Exception) {
                 android.util.Log.w("MainActivity", "people reset failed: ${e.message}")
             }
-        }
-        prefs.edit().putBoolean("people_v4", true).apply()
+            }
+            prefs.edit().putBoolean("people_v4", true).apply()
+        }.start()
     }
 
     private fun isRealName(name: String): Boolean {

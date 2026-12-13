@@ -20,6 +20,10 @@ import com.ujjaw.lumagallery.util.normalize
 import com.ujjaw.lumagallery.util.similarity
 import com.ujjaw.lumagallery.util.toBytes
 import com.ujjaw.lumagallery.util.toFloats
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
@@ -161,6 +165,9 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val embedder = FaceEmbedder(ctx)
 
         val pending = mutableListOf<FaceEntity>()
+        // Scanned marks are written in batches with the face inserts instead of
+        // one database call per photo.
+        val scannedBatch = mutableListOf<ScannedEntity>()
 
         Indexing.faceRunning = true
         Indexing.faceDone = 0
@@ -175,7 +182,11 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 val px = if (com.ujjaw.lumagallery.data.SettingsStore.fastIndex) DECODE_PX else DECODE_PX * 2
                 val bmp = decodeScaled(ctx, Uri.parse(m.uri), px)
                 if (bmp == null) {
-                    db.scannedDao().markAll(listOf(ScannedEntity(uri = m.uri)))
+                    scannedBatch += ScannedEntity(uri = m.uri)
+                    if (scannedBatch.size >= INSERT_EVERY) {
+                        db.scannedDao().markAll(scannedBatch)
+                        scannedBatch.clear()
+                    }
                     continue
                 }
                 try {
@@ -225,8 +236,13 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                             db.faceDao().insertAll(pending)
                             pending.clear()
                         }
+                        // Scanned marks are flushed with the face inserts below.
                     }
-                    db.scannedDao().markAll(listOf(ScannedEntity(uri = m.uri)))
+                    scannedBatch += ScannedEntity(uri = m.uri)
+                    if (scannedBatch.size >= INSERT_EVERY) {
+                        db.scannedDao().markAll(scannedBatch)
+                        scannedBatch.clear()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -238,6 +254,10 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
             if (pending.isNotEmpty()) {
                 db.faceDao().insertAll(pending)
                 pending.clear()
+            }
+            if (scannedBatch.isNotEmpty()) {
+                db.scannedDao().markAll(scannedBatch)
+                scannedBatch.clear()
             }
         } finally {
             detector.close()
@@ -330,7 +350,7 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 "top=${byLabel.values.map { it.size }.sortedDescending().take(12)}"
         )
 
-        val anchors = namedCentroids(db, namedIds)
+        val anchors = namedCentroids(db, namedIds, faces)
 
         Indexing.faceRunning = true
         Indexing.faceTotal = byLabel.size
@@ -369,12 +389,13 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
     /** Centroid of each named person's faces, for conservative auto-assignment. */
     private suspend fun namedCentroids(
         db: AppDatabase,
-        namedIds: Set<Long>
+        namedIds: Set<Long>,
+        faces: List<FaceEntity>
     ): Map<Long, Pair<FloatArray, String>> {
         if (namedIds.isEmpty()) return emptyMap()
         val names = db.personDao().allOnce().associate { it.id to it.name }
         val out = HashMap<Long, Pair<FloatArray, String>>()
-        for ((pid, fs) in db.faceDao().allOnce().groupBy { it.personId }) {
+        for ((pid, fs) in faces.groupBy { it.personId }) {
             if (pid !in namedIds) continue
             val vs = fs.mapNotNull { it.embedding?.toFloats() }
             if (vs.isEmpty()) continue
@@ -421,7 +442,7 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
     /**
      * Mutual kNN graph: returns one component label per vector.
      */
-    private fun clusterEmbeddings(
+    private suspend fun clusterEmbeddings(
         vecs: List<FloatArray>,
         k: Int,
         edgeMin: Float,
@@ -434,25 +455,35 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
         // --- k nearest neighbours -------------------------------------------
         val nnIdx = Array(n) { IntArray(kk) { -1 } }
         val nnSim = Array(n) { FloatArray(kk) { -1f } }
-        for (i in 0 until n) {
-            val vi = vecs[i]
-            val idx = nnIdx[i]
-            val sims = nnSim[i]
-            var count = 0
-            for (j in 0 until n) {
-                if (i == j) continue
-                val s = similarity(vi, vecs[j])
-                if (count == kk && s <= sims[kk - 1]) continue
-                var p = if (count < kk) count else kk - 1
-                while (p > 0 && sims[p - 1] < s) {
-                    sims[p] = sims[p - 1]
-                    idx[p] = idx[p - 1]
-                    p--
+        // Each row is independent, so split the O(n^2) neighbour search across
+        // cores. The result is identical to the serial search; it is just faster.
+        val workers = 4
+        val chunkSize = (n + workers - 1) / workers
+        coroutineScope {
+            (0 until n step chunkSize).map { start ->
+                async(Dispatchers.Default) {
+                    for (i in start until minOf(start + chunkSize, n)) {
+                        val vi = vecs[i]
+                        val idx = nnIdx[i]
+                        val sims = nnSim[i]
+                        var count = 0
+                        for (j in 0 until n) {
+                            if (i == j) continue
+                            val s = similarity(vi, vecs[j])
+                            if (count == kk && s <= sims[kk - 1]) continue
+                            var p = if (count < kk) count else kk - 1
+                            while (p > 0 && sims[p - 1] < s) {
+                                sims[p] = sims[p - 1]
+                                idx[p] = idx[p - 1]
+                                p--
+                            }
+                            sims[p] = s
+                            idx[p] = j
+                            if (count < kk) count++
+                        }
+                    }
                 }
-                sims[p] = s
-                idx[p] = j
-                if (count < kk) count++
-            }
+            }.awaitAll()
         }
 
         // --- mutual kNN components -------------------------------------------

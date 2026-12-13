@@ -370,7 +370,9 @@ fun MediaGrid(
     }
 
     Box(modifier) {
-        val entries = if (showDates) buildEntries(items) else items.mapIndexed { i, m -> GridEntry.Cell(m, i) }
+        val entries = remember(items, showDates) {
+            if (showDates) buildEntries(items) else items.mapIndexed { i, m -> GridEntry.Cell(m, i) }
+        }
         val gridState = rememberLazyGridState()
         var scrubLabel by remember { mutableStateOf<String?>(null) }
         LazyVerticalGrid(
