@@ -22,9 +22,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.db.AppDb
+import com.ujjaw.lumagallery.data.db.FaceEntity
 import com.ujjaw.lumagallery.data.db.MergeDismissedEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
 import com.ujjaw.lumagallery.ui.components.AvatarStore
@@ -60,6 +61,19 @@ private val MergeBg = Color(0xFF0E0E13)
 private val MergeMuted = Color(0xFF8A8FA3)
 private val MergeCard = Color(0xFF16161E)
 
+/** Identity vectors use at most this many faces per group (best quality first). */
+private const val MAX_CENTROID_FACES = 40
+
+/**
+ * Centroid cosine for "probably the same person". Clustering links faces at
+ * 0.80, so anything above this is a strong signal; lower values matched almost
+ * every pair in a large library.
+ */
+private const val MERGE_THRESHOLD = 0.75f
+
+/** Show at most this many suggestions per group, best match first. */
+private const val MAX_SUGGESTIONS_PER_GROUP = 2
+
 /** One suggestion to merge two groups that look like the same person. */
 private data class MergePair(
     val a: PersonEntity,
@@ -76,33 +90,41 @@ private data class MergePair(
 @Composable
 fun MergeSuggestionsScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
-    val persons by AppDb.db.personDao().all().collectAsState(initial = emptyList())
-    val faces by AppDb.db.faceDao().allFlow().collectAsState(initial = emptyList())
-    val liveUris = remember(MediaLib.items) { MediaLib.items.map { MediaLib.norm(it.uri) }.toSet() }
-    val reps = remember(faces, liveUris) { repFacesByPerson(faces, liveUris) }
 
-    var dismissed by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var scanning by remember { mutableStateOf(true) }
+    var pairs by remember { mutableStateOf<List<MergePair>>(emptyList()) }
+    var reps by remember { mutableStateOf<Map<Long, List<FaceEntity>>>(emptyMap()) }
+    var working by remember { mutableStateOf<Long?>(null) }
+    var doneCount by remember { mutableIntStateOf(0) }
+
+    // One snapshot per visit. Reading the live tables would restart the whole
+    // comparison every time the indexer writes a face row, which starved the
+    // scan on large libraries and left the spinner running for minutes.
     LaunchedEffect(Unit) {
-        dismissed = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
+        val dismissed = withContext(Dispatchers.IO) {
             AppDb.db.mergeDismissedDao().allOnce()
                 .map { "${minOf(it.a, it.b)}:${maxOf(it.a, it.b)}" }
                 .toSet()
         }
-    }
-
-    var scanning by remember { mutableStateOf(true) }
-    var pairs by remember { mutableStateOf<List<MergePair>>(emptyList()) }
-    var working by remember { mutableStateOf<Long?>(null) }
-    var doneCount by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(persons, faces, dismissed) {
-        scanning = true
-        val result = withContext(Dispatchers.Default) {
+        val (persons, faces) = withContext(Dispatchers.IO) {
+            AppDb.db.personDao().allOnce() to AppDb.db.faceDao().allOnce()
+        }
+        val liveUris = MediaLib.items.map { MediaLib.norm(it.uri) }.toSet()
+        val (repMap, found) = withContext(Dispatchers.Default) {
+            val repMap = repFacesByPerson(faces, liveUris)
             val byPerson = faces.groupBy { it.personId }
-            val vectors = persons.mapNotNull { p ->
-                val fs = byPerson[p.id].orEmpty()
-                if (fs.map { it.mediaUri }.distinct().size < 1) null
-                else centroidOf(fs)?.let { p to it }
+            // Cap the faces used per group: the best-quality few carry the identity,
+            // and huge groups otherwise dominate the scan time.
+            val vectors = ArrayList<Pair<PersonEntity, FloatArray>>()
+            for (p in persons) {
+                val fs = byPerson[p.id] ?: continue
+                val sample = if (fs.size > MAX_CENTROID_FACES) {
+                    fs.sortedByDescending { it.quality }.take(MAX_CENTROID_FACES)
+                } else {
+                    fs
+                }
+                centroidOf(sample)?.let { vectors += p to it }
             }
             val found = mutableListOf<MergePair>()
             for (i in vectors.indices) {
@@ -113,16 +135,32 @@ fun MergeSuggestionsScreen(nav: NavHostController) {
                     val key = "${minOf(pa.id, pb.id)}:${maxOf(pa.id, pb.id)}"
                     if (key in dismissed) continue
                     val s = similarity(va, vb)
-                    if (s >= 0.55f) {
+                    if (s >= MERGE_THRESHOLD) {
                         val (first, second) = if (pa.count >= pb.count) pa to pb else pb to pa
                         found += MergePair(first, second, s)
                     }
                 }
             }
-            found.sortedByDescending { it.score }
+            // One group can be near-identical to many others; only keep its
+            // strongest few so the list stays a short, reviewable queue.
+            val perGroup = HashMap<Long, Int>()
+            val accepted = mutableListOf<MergePair>()
+            for (pair in found.sortedByDescending { it.score }) {
+                if ((perGroup[pair.a.id] ?: 0) >= MAX_SUGGESTIONS_PER_GROUP) continue
+                if ((perGroup[pair.b.id] ?: 0) >= MAX_SUGGESTIONS_PER_GROUP) continue
+                accepted += pair
+                perGroup[pair.a.id] = (perGroup[pair.a.id] ?: 0) + 1
+                perGroup[pair.b.id] = (perGroup[pair.b.id] ?: 0) + 1
+            }
+            repMap to accepted
         }
-        pairs = result
+        reps = repMap
+        pairs = found
         scanning = false
+        Log.d(
+            "LumaMerge",
+            "scan ${faces.size} faces / ${persons.size} groups -> ${found.size} in ${System.currentTimeMillis() - started} ms"
+        )
     }
 
     fun merge(pair: MergePair) {
@@ -143,7 +181,6 @@ fun MergeSuggestionsScreen(nav: NavHostController) {
             AppDb.db.mergeDismissedDao().add(
                 MergeDismissedEntity(minOf(pair.a.id, pair.b.id), maxOf(pair.a.id, pair.b.id))
             )
-            dismissed = dismissed + "${minOf(pair.a.id, pair.b.id)}:${maxOf(pair.a.id, pair.b.id)}"
             pairs = pairs.filterNot { it == pair }
         }
     }

@@ -170,11 +170,15 @@ private fun MainNav() {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "photos"
 
-    // A shortcut may have launched the app: jump once, then forget it.
-    LaunchedEffect(Unit) {
-        val target = StartRoute.consume() ?: return@LaunchedEffect
-        if (target != "photos") {
-            nav.navigate(target) { launchSingleTop = true }
+    // A shortcut may have launched the app (or asked while it was already open).
+    // `pending` is snapshot state, so re-observation covers onNewIntent too.
+    val pendingRoute = StartRoute.pending
+    LaunchedEffect(pendingRoute) {
+        if (pendingRoute != null) {
+            StartRoute.consume()
+            if (pendingRoute != "photos") {
+                nav.navigate(pendingRoute) { launchSingleTop = true }
+            }
         }
     }
 

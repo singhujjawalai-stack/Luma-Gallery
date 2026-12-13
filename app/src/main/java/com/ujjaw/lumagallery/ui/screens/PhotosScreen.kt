@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import coil.compose.AsyncImage
+import coil.decode.VideoFrameDecoder
+import coil.request.ImageRequest
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.SettingsStore
 import com.ujjaw.lumagallery.data.db.AppDb
@@ -262,6 +264,7 @@ private fun RecentRow(items: List<com.ujjaw.lumagallery.data.MediaItem>, nav: Na
 
 @Composable
 private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostController) {
+    val context = LocalContext.current
     Column(Modifier.padding(top = 8.dp)) {
         Text(
             text = title,
@@ -275,7 +278,10 @@ private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostCont
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(groups) { g ->
-                val cover = g.items.firstOrNull()?.uri ?: return@items
+                // Videos have no still thumbnail, so prefer an image as the
+                // memory cover; if the group is video-only (e.g. Videos filter)
+                // ask Coil for a video frame instead of leaving the card blank.
+                val cover = g.items.firstOrNull { !it.isVideo } ?: g.items.firstOrNull() ?: return@items
                 Box(
                     Modifier
                         .width(150.dp)
@@ -287,7 +293,10 @@ private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostCont
                         }
                 ) {
                     AsyncImage(
-                        model = cover,
+                        model = ImageRequest.Builder(context)
+                            .data(cover.uri)
+                            .apply { if (cover.isVideo) decoderFactory(VideoFrameDecoder.Factory()) }
+                            .build(),
                         contentDescription = g.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

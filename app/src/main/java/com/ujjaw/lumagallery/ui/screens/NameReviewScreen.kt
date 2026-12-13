@@ -50,13 +50,17 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.db.AppDb
+import com.ujjaw.lumagallery.data.db.FaceEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
 import com.ujjaw.lumagallery.ui.components.AvatarStore
 import com.ujjaw.lumagallery.ui.components.PersonAvatar
 import com.ujjaw.lumagallery.ui.components.isNamedPerson
 import com.ujjaw.lumagallery.ui.components.personLabel
 import com.ujjaw.lumagallery.util.repFacesByPerson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val ReviewBg = Color(0xFF0E0E13)
 private val ReviewAccent = Color(0xFF82B1FF)
@@ -72,9 +76,14 @@ fun NameReviewScreen(nav: NavHostController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val persons by AppDb.db.personDao().all().collectAsState(initial = emptyList())
-    val allFaces by AppDb.db.faceDao().allFlow().collectAsState(initial = emptyList())
-    val liveUris = remember(MediaLib.items) { MediaLib.items.map { MediaLib.norm(it.uri) }.toSet() }
-    val reps = remember(allFaces, liveUris) { repFacesByPerson(allFaces, liveUris) }
+    // Faces don't change while naming, so snapshot them once instead of
+    // recomputing every cover whenever the indexer writes a row.
+    var reps by remember { mutableStateOf<Map<Long, List<FaceEntity>>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        val faces = withContext(Dispatchers.IO) { AppDb.db.faceDao().allOnce() }
+        val liveUris = MediaLib.items.map { MediaLib.norm(it.uri) }.toSet()
+        reps = withContext(Dispatchers.Default) { repFacesByPerson(faces, liveUris) }
+    }
 
     var showSingles by rememberSaveable { mutableStateOf(false) }
     val queue = remember(persons, showSingles) {
@@ -94,7 +103,12 @@ fun NameReviewScreen(nav: NavHostController) {
     }
     LaunchedEffect(current?.id) {
         name = ""
-        focus.requestFocus()
+        // The field only exists when there is something to name; asking before
+        // it is attached throws "FocusRequester is not initialized".
+        if (current != null) {
+            delay(180)
+            runCatching { focus.requestFocus() }
+        }
     }
 
     fun rememberName(value: String) {

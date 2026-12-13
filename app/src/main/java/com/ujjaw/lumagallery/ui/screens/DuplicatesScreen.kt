@@ -79,6 +79,13 @@ private data class DupGroup(
     val extras: List<MediaItem>
 )
 
+/** Stable identity of a duplicate group, so "Not duplicates" stays dismissed. */
+private fun groupSignature(group: DupGroup): String =
+    (listOf(group.keeper) + group.extras)
+        .map { MediaLib.norm(it.uri) }
+        .sorted()
+        .joinToString("|")
+
 /**
  * Near-duplicate finder. Bursts, screenshots and re-saved copies produce photos
  * that look identical but differ by a few bytes, so file names and sizes are not
@@ -89,6 +96,13 @@ private data class DupGroup(
 fun DuplicatesScreen(nav: NavHostController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("luma", Context.MODE_PRIVATE) }
+
+    // Groups the user told us are different shots. Persisted so the same
+    // suggestion doesn't come back on every visit.
+    var dismissed by remember {
+        mutableStateOf(prefs.getStringSet("dup_dismissed", emptySet()).orEmpty())
+    }
 
     // Photos the user chose to keep even though they look similar.
     var keepOverride by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -187,7 +201,7 @@ fun DuplicatesScreen(nav: NavHostController) {
                 }
                 .sortedByDescending { it.extras.size }
         }
-        groups = found
+        groups = found.filterNot { groupSignature(it) in dismissed }
         scanningGrouping = false
         scanning = false
     }
@@ -347,7 +361,12 @@ fun DuplicatesScreen(nav: NavHostController) {
                             )
                         }
                         OutlinedButton(
-                            onClick = { groups = groups - group },
+                            onClick = {
+                                val key = groupSignature(group)
+                                dismissed = dismissed + key
+                                prefs.edit().putStringSet("dup_dismissed", dismissed).apply()
+                                groups = groups - group
+                            },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Not duplicates", color = DupMuted, fontSize = 12.sp)
