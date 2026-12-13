@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.db.FaceEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
+import com.ujjaw.lumagallery.util.FaceCropStore
 import com.ujjaw.lumagallery.util.decodeScaled
 import com.ujjaw.lumagallery.util.similarity
 import com.ujjaw.lumagallery.util.toFloats
@@ -113,14 +114,46 @@ object FaceBitmapCache {
         "${face.mediaUri}|${face.l},${face.t},${face.r},${face.b}|$maxPx"
 
     /** An already-decoded crop, or null. Never decodes, so callers stay instant. */
-    fun peek(face: FaceEntity, maxPx: Int = 512): Bitmap? = cache.get(keyOf(face, maxPx))
+    fun peek(face: FaceEntity, maxPx: Int = DISPLAY_PX): Bitmap? = cache.get(keyOf(face, maxPx))
 
-    suspend fun load(context: Context, face: FaceEntity, maxPx: Int = 512): Bitmap? {
+    /**
+     * Small display size used everywhere a face is shown. Crops are saved to
+     * disk at [FaceCropStore.CROP_PX] (256) and read back instantly; 256px is
+     * crisp on a 70–190dp avatar and ~10x cheaper to decode than the photo.
+     */
+    const val DISPLAY_PX = 256
+
+    suspend fun load(context: Context, face: FaceEntity, maxPx: Int = DISPLAY_PX): Bitmap? {
         val key = keyOf(face, maxPx)
         cache.get(key)?.let { return it }
+        // Fast path: a crop saved by an earlier visit. Reading one small JPEG
+        // is far cheaper than decoding the whole photo to cut out a face.
+        val saved = withContext(Dispatchers.IO) {
+            FaceCropStore.load(context, face.id, face.l, face.t, face.r, face.b)
+        }
+        if (saved != null) {
+            cache.put(key, saved)
+            return saved
+        }
         val bmp = withContext(Dispatchers.IO) { cropFace(context, face, maxPx) } ?: return null
         cache.put(key, bmp)
+        // Remember it so the next screen — and the next app start — is instant.
+        withContext(Dispatchers.IO) {
+            FaceCropStore.save(context, face.id, face.l, face.t, face.r, face.b, bmp)
+        }
         return bmp
+    }
+
+    /**
+     * Loads crops for [faces] ahead of time, in order, so a list like the
+     * merge picker shows faces instead of grey circles. First time on a
+     * device this still decodes each photo once and saves the crop; after
+     * that it only reads small files.
+     */
+    suspend fun warm(context: Context, faces: List<FaceEntity>) {
+        for (face in faces) {
+            if (load(context, face) == null) continue
+        }
     }
 
     private fun cropFace(context: Context, face: FaceEntity, maxPx: Int): Bitmap? {
@@ -157,6 +190,11 @@ object FaceBitmapCache {
  */
 object AvatarStore {
     private val cache = LruCache<String, Bitmap>(24)
+
+    fun peek(path: String?): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        return cache.get(path)
+    }
 
     fun load(path: String?): Bitmap? {
         if (path.isNullOrBlank()) return null
@@ -218,8 +256,14 @@ fun FaceAvatar(
     val context = LocalContext.current
     val candidates = faces.filterNotNull().distinctBy { it.id }
     val key = candidates.joinToString("|") { it.id.toString() }
-    var bmp by remember(key, customPath) { mutableStateOf<Bitmap?>(null) }
+    // Anything already decoded (cache or a just-saved custom cover) shows
+    // at once, so cards never flash blank while the sheet opens.
+    val instant = remember(key, customPath) {
+        AvatarStore.peek(customPath) ?: candidates.firstNotNullOfOrNull { FaceBitmapCache.peek(it) }
+    }
+    var bmp by remember(key, customPath) { mutableStateOf(instant) }
     LaunchedEffect(key, customPath) {
+        if (bmp != null) return@LaunchedEffect
         bmp = withContext(Dispatchers.IO) { AvatarStore.load(customPath) }
         if (bmp != null) return@LaunchedEffect
         for (candidate in candidates) {
@@ -289,6 +333,19 @@ fun PersonPickerSheet(
 ) {
     var query by remember { mutableStateOf("") }
     val referenceFace = referenceFaces.firstOrNull()
+    val pickerContext = LocalContext.current
+    val warmKey = remember(persons, excludeIds) {
+        persons.filter { it.id !in excludeIds }.joinToString(",") { it.id.toString() }
+    }
+    // Decode (once) and save each cover crop before the tiles ask for them,
+    // so the picker opens with faces present instead of blank circles.
+    LaunchedEffect(warmKey) {
+        val covers = persons.asSequence()
+            .filter { it.id !in excludeIds }
+            .mapNotNull { p -> repFaces[p.id]?.firstOrNull() }
+            .toList()
+        FaceBitmapCache.warm(pickerContext, covers)
+    }
 
     val candidates = remember(persons, excludeIds, query, referenceFace) {
         persons.asSequence()

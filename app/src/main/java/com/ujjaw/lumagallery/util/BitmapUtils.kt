@@ -13,6 +13,7 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 @Suppress("DEPRECATION")
@@ -80,8 +81,41 @@ fun decodeScaled(context: Context, uri: Uri, maxDim: Int): Bitmap? {
 }
 
 fun rotateBitmap(src: Bitmap, degrees: Float): Bitmap {
-    val m = Matrix().apply { postRotate(degrees) }
+    val d = ((degrees % 360f) + 360f) % 360f
+    if (d == 0f) return src
+    val m = Matrix().apply { postRotate(d) }
     return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+}
+
+/** Decodes a plain file path, scaled so its longest side is at most [maxDim]. */
+fun decodeFileScaled(path: String, maxDim: Int): Bitmap? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val maxSide = max(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (maxSide / (sample * 2) >= maxDim) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeFile(path, opts)
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/** Centre square crop of [src], scaled down to [side] px when larger. */
+fun centerSquareCrop(src: Bitmap, side: Int): Bitmap {
+    val m = min(src.width, src.height)
+    val x = (src.width - m) / 2
+    val y = (src.height - m) / 2
+    val cropped = if (x == 0 && y == 0 && m == src.width && m == src.height) src
+        else Bitmap.createBitmap(src, x, y, m, m)
+    if (cropped == src) return src
+    return if (m > side) {
+        val scaled = Bitmap.createScaledBitmap(cropped, side, side, true)
+        cropped.recycle()
+        scaled
+    } else cropped
 }
 
 /** 8x8 average hash of a bitmap (perceptual fingerprint). Returns 0 if unreadable. */

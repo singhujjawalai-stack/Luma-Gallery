@@ -44,7 +44,9 @@ import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.FaceEntity
 import com.ujjaw.lumagallery.data.db.MergeDismissedEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
+import androidx.compose.ui.platform.LocalContext
 import com.ujjaw.lumagallery.ui.components.AvatarStore
+import com.ujjaw.lumagallery.ui.components.FaceBitmapCache
 import com.ujjaw.lumagallery.ui.components.PeopleDanger
 import com.ujjaw.lumagallery.ui.components.PeopleAccent
 import com.ujjaw.lumagallery.ui.components.PersonAvatar
@@ -90,6 +92,7 @@ private data class MergePair(
 @Composable
 fun MergeSuggestionsScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
+    val coverContext = LocalContext.current
 
     var scanning by remember { mutableStateOf(true) }
     var pairs by remember { mutableStateOf<List<MergePair>>(emptyList()) }
@@ -162,6 +165,12 @@ fun MergeSuggestionsScreen(nav: NavHostController) {
         reps = repMap
         pairs = found
         scanning = false
+        // Warm both cover crops of every pair so the two faces are present
+        // when the list draws. First visit decodes and saves each crop;
+        // later visits only read the small saved files.
+        val coverCtx = coverContext
+        val covers = found.flatMap { listOfNotNull(repMap[it.a.id]?.firstOrNull(), repMap[it.b.id]?.firstOrNull()) }
+        FaceBitmapCache.warm(coverCtx, covers)
         Log.d(
             "LumaMerge",
             "scan ${faces.size} faces / ${persons.size} groups -> ${found.size} in ${System.currentTimeMillis() - started} ms"

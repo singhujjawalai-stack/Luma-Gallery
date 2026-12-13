@@ -1,7 +1,6 @@
 package com.ujjaw.lumagallery.ui.components
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -67,6 +66,7 @@ import com.ujjaw.lumagallery.data.MediaItem
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.db.FaceEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
+import com.ujjaw.lumagallery.util.decodeFileScaled
 import com.ujjaw.lumagallery.util.decodeScaled
 import com.ujjaw.lumagallery.util.rotateBitmap
 import kotlinx.coroutines.Dispatchers
@@ -273,9 +273,12 @@ private fun CropEditor(
         suspend fun load(path: String): Bitmap? = withContext(Dispatchers.IO) {
             // Existing covers are reopened from their saved file (a plain path);
             // freshly picked photos come from MediaStore (a content URI).
+            // Decode at the editor's own size (about 380dp wide on screen):
+            // bigger only wastes memory, and the full photo — not a
+            // pre-cropped centre — is what the user frames.
             val isFile = !path.startsWith("content://") && !path.startsWith("file://")
-            if (isFile) runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
-            else decodeScaled(context, Uri.parse(path), 1600)
+            if (isFile) decodeFileScaled(path, 1200)
+            else decodeScaled(context, Uri.parse(path), 1200)
         }
         val first = source
         original = first?.let { load(it) } ?: fallbackSource?.let { load(it) }
@@ -292,7 +295,8 @@ private fun CropEditor(
 
     fun clampPan(w: Float, h: Float, c: Float) {
         if (c <= 0f) return
-        val baseScale = c / min(w, h)
+        // Fit: the whole photo height/width fits the square canvas.
+        val baseScale = c / max(w, h)
         val maxX = ((w * baseScale * scale) - c) / 2f
         val maxY = ((h * baseScale * scale) - c) / 2f
         offset = Offset(
@@ -351,7 +355,9 @@ private fun CropEditor(
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    // Fit (not Crop): the whole photo is visible first. Pinch
+                    // in to frame the part you want — nothing is forced.
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
                         .onSizeChanged { canvasPx = it.width.toFloat() }
@@ -400,11 +406,11 @@ private fun CropEditor(
                         if (c <= 0f) return@Button
                         val w = src.width.toFloat()
                         val h = src.height.toFloat()
-                        // The bitmap is painted centred with ContentScale.Crop (the
-                        // shorter side fills the square), then the layer is scaled
-                        // around its centre and translated. Invert exactly that so
-                        // the saved square matches what the user framed.
-                        val baseScale = c / min(w, h)
+                        // The bitmap is painted centred with ContentScale.Fit
+                        // (the longer side fits the square), then the layer is
+                        // scaled around its centre and translated. Invert
+                        // exactly that so the saved square matches the framing.
+                        val baseScale = c / max(w, h)
                         fun imgX(px: Float) = w / 2f + (px - c / 2f - offset.x) / (scale * baseScale)
                         fun imgY(py: Float) = h / 2f + (py - c / 2f - offset.y) / (scale * baseScale)
                         val left = imgX(0f).roundToInt().coerceIn(0, src.width - 1)
