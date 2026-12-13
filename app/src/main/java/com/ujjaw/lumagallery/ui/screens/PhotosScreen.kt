@@ -299,7 +299,8 @@ fun PhotosScreen(nav: NavHostController) {
                     Text("Open", color = Color(0xFF82B1FF), fontSize = 12.sp)
                 }
                 IconButton(onClick = {
-                    SettingsStore.muteTrashReminder(7)
+                    // X == switch off. Settings can turn it back on at any time.
+                    SettingsStore.updateTrashReminder(false)
                 }) {
                     Icon(Icons.Filled.Close, "Remind me later", tint = Color.Gray)
                 }
