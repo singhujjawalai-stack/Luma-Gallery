@@ -34,6 +34,17 @@ fun formatSize(bytes: Long): String = when {
 
 data class MemoryGroup(val title: String, val subtitle: String, val items: List<MediaItem>)
 
+/** "12 photos", "12 videos" or "8 photos · 2 videos" — never mislabels clips. */
+private fun itemCountLabel(items: List<MediaItem>): String {
+    val videos = items.count { it.isVideo }
+    val photos = items.size - videos
+    return when {
+        videos == 0 -> "$photos photo${if (photos == 1) "" else "s"}"
+        photos == 0 -> "$videos video${if (videos == 1) "" else "s"}"
+        else -> "$photos photo${if (photos == 1) "" else "s"} · $videos video${if (videos == 1) "" else "s"}"
+    }
+}
+
 fun onThisDay(items: List<MediaItem>): List<MemoryGroup> {
     val now = Calendar.getInstance()
     return items.asSequence()
@@ -48,7 +59,7 @@ fun onThisDay(items: List<MediaItem>): List<MemoryGroup> {
             c.get(Calendar.YEAR)
         }
         .map { (year, list) ->
-            MemoryGroup("${now.get(Calendar.YEAR) - year} years ago", "${list.size} photos", list)
+            MemoryGroup("${now.get(Calendar.YEAR) - year} years ago", itemCountLabel(list), list)
         }
         .sortedByDescending { it.items.firstOrNull()?.dateTaken ?: 0L }
 }
@@ -63,7 +74,7 @@ fun monthMemories(items: List<MediaItem>): List<MemoryGroup> {
         .map { (_, list) ->
             val fmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
             val title = fmt.format(Date(list.first().dateTaken))
-            MemoryGroup(title, "${list.size} photos", list)
+            MemoryGroup(title, itemCountLabel(list), list)
         }
         .sortedByDescending { it.items.firstOrNull()?.dateTaken ?: 0L }
         .take(6)
