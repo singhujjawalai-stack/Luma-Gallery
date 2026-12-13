@@ -85,9 +85,6 @@ fun PhotosScreen(nav: NavHostController) {
     ) { MediaLib.refresh(context) }
     var kind by remember { mutableIntStateOf(0) } // 0 = all, 1 = photos, 2 = videos, 3 = favorites
     var sortMenu by remember { mutableStateOf(false) }
-    var trashBanner by remember {
-        mutableStateOf(SettingsStore.trashMutedUntil <= System.currentTimeMillis())
-    }
     LaunchedEffect(Unit) { RecentStore.load(context) }
 
     val favs by AppDb.db.favoriteDao().all().collectAsState(initial = emptyList())
@@ -272,7 +269,10 @@ fun PhotosScreen(nav: NavHostController) {
             }
         }
 
-        if (trashBanner && trashed.isNotEmpty()) {
+        val showTrashBanner = SettingsStore.trashReminder &&
+            SettingsStore.trashMutedUntil <= System.currentTimeMillis() &&
+            trashed.isNotEmpty()
+        if (showTrashBanner) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -299,7 +299,6 @@ fun PhotosScreen(nav: NavHostController) {
                     Text("Open", color = Color(0xFF82B1FF), fontSize = 12.sp)
                 }
                 IconButton(onClick = {
-                    trashBanner = false
                     SettingsStore.muteTrashReminder(7)
                 }) {
                     Icon(Icons.Filled.Close, "Remind me later", tint = Color.Gray)

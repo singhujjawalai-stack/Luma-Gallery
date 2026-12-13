@@ -151,6 +151,14 @@ fun SettingsScreen(nav: NavHostController) {
                     onToggle = { SettingsStore.updateShowDateHeaders(it) }
                 )
             }
+            item {
+                ToggleRow(
+                    title = "Trash space reminder",
+                    subtitle = "Show the banner that offers to free space in Trash",
+                    checked = SettingsStore.trashReminder,
+                    onToggle = { SettingsStore.updateTrashReminder(it) }
+                )
+            }
 
             item { SectionHeader("Indexing") }
             item {

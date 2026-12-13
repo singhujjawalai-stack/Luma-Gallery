@@ -26,6 +26,9 @@ object SettingsStore {
         private set
     var trashMutedUntil by mutableStateOf(0L)
         private set
+    /** Master switch for the "Trash holds X MB" banner on the Photos screen. */
+    var trashReminder by mutableStateOf(true)
+        private set
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("luma_settings", Context.MODE_PRIVATE)
@@ -36,6 +39,7 @@ object SettingsStore {
         wifiOnly = prefs.getBoolean("wifi_only", false)
         fastIndex = prefs.getBoolean("fast_index", true)
         trashMutedUntil = prefs.getLong("trash_muted_until", 0L)
+        trashReminder = prefs.getBoolean("trash_reminder", true)
     }
 
     fun updateSlideshow(ms: Long) {
@@ -66,6 +70,21 @@ object SettingsStore {
     fun updateFastIndex(value: Boolean) {
         fastIndex = value
         if (::prefs.isInitialized) prefs.edit().putBoolean("fast_index", value).apply()
+    }
+
+    /**
+     * Turns the trash banner on or off. Turning it on clears any "remind me
+     * later" mute, so the banner comes back at once.
+     */
+    fun updateTrashReminder(value: Boolean) {
+        trashReminder = value
+        if (value) trashMutedUntil = 0L
+        if (::prefs.isInitialized) {
+            prefs.edit()
+                .putBoolean("trash_reminder", value)
+                .putLong("trash_muted_until", trashMutedUntil)
+                .apply()
+        }
     }
 
     /** "Remind me later" on the trash banner. */
