@@ -326,6 +326,17 @@ private fun UserAlbumCard(
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
+        if (locked) {
+            Icon(
+                Icons.Filled.Lock,
+                contentDescription = "Locked album",
+                tint = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(16.dp)
+            )
+        }
         if (coverUri == null) {
             Box(
                 Modifier
@@ -335,17 +346,7 @@ private fun UserAlbumCard(
             ) {
                 Icon(Icons.Filled.PhotoLibrary, null, tint = Color(0xFF4A4A5A), modifier = Modifier.size(40.dp))
             }
-            if (locked) {
-                Icon(
-                    Icons.Filled.Lock,
-                    contentDescription = "Locked album",
-                    tint = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(16.dp)
-                )
-            }
+
         } else {
             AsyncImage(
                 model = ImageRequest.Builder(context)
@@ -578,10 +579,31 @@ fun UserAlbumScreen(nav: NavHostController, albumId: Long) {
             }
         }
         if (album?.locked == true && !unlocked) {
-            EmptyView(
-                "Album is locked",
-                "Verify your screen lock to see this album."
-            )
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Filled.Lock, null, tint = Color.White)
+                Text(
+                    "Album is locked",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+                Text(
+                    "Verify your screen lock to see this album.",
+                    color = Color.Gray,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                TextButton(onClick = {
+                    requireUnlock(context, "Verify to open this album") { unlocked = true }
+                }) { Text("Unlock", color = AlbumAccent, fontSize = 14.sp) }
+            }
         } else if (items.isEmpty()) {
             EmptyView(
                 "Album is empty",
