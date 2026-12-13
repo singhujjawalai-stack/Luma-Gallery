@@ -170,6 +170,11 @@ fun VideoPlayer(
     var scrubXpx by remember { mutableStateOf(0) }
     var playerWidthPx by remember { mutableStateOf(0) }
     var wasPlayingBeforeScrub by remember { mutableStateOf(false) }
+    // Live scrub seeks are throttled: at most one every 90 ms, and only to a
+    // spot at least 250 ms from the last one. The player renders that frame
+    // itself, so the preview follows the finger with no extra decoding.
+    var lastScrubSeekMs by remember { mutableStateOf(0L) }
+    var lastScrubSeekAt by remember { mutableStateOf(0L) }
     var scrubGen by remember { mutableStateOf(0) }
     LaunchedEffect(scrub?.positionMs) {
         val s = scrub ?: run { scrubThumb = null; return@LaunchedEffect }
@@ -178,7 +183,7 @@ fun VideoPlayer(
         // Wait for the finger to settle before asking the decoder for a still:
         // extracting on every move event pegs a codec thread and the picture
         // never lands during a fast drag.
-        delay(120)
+        delay(250)
         if (scrubGen != gen || scrub == null) return@LaunchedEffect
         val bucket = (s.positionMs / 1500L).toInt()
         val cached = SeekThumbCache.get(uri, bucket)
@@ -239,6 +244,16 @@ fun VideoPlayer(
     }
     LaunchedEffect(exoPlayer, speed) {
         exoPlayer.setPlaybackSpeed(speed.coerceIn(0.25f, 3f))
+    }
+    // If the live seek already shows the frame at the drag point, the tooltip
+    // still is not needed; clear it so the picture is never a stale one.
+    LaunchedEffect(scrub, exoPlayer.currentPosition) {
+        val s = scrub ?: return@LaunchedEffect
+        if (exoPlayer.playbackState == Player.STATE_READY &&
+            kotlin.math.abs(exoPlayer.currentPosition - s.positionMs) <= 300L
+        ) {
+            scrubThumb = null
+        }
     }
     LaunchedEffect(exoPlayer, active) {
         if (active) exoPlayer.play() else exoPlayer.pause()
@@ -331,6 +346,8 @@ fun VideoPlayer(
                         override fun onScrubStart(timeBar: ExoTimeBar, position: Long) {
                             wasPlayingBeforeScrub = exoPlayer.isPlaying
                             if (wasPlayingBeforeScrub) exoPlayer.pause()
+                            lastScrubSeekMs = position
+                            lastScrubSeekAt = System.currentTimeMillis()
                             val d = exoPlayer.duration.coerceAtLeast(1L)
                             scrub = ScrubState((position.toFloat() / d).coerceIn(0f, 1f), position)
                             scrubXpx = (position.toFloat() / d * playerWidthPx).roundToInt()
@@ -338,14 +355,25 @@ fun VideoPlayer(
 
                         override fun onScrubMove(timeBar: ExoTimeBar, position: Long) {
                             val d = exoPlayer.duration.coerceAtLeast(1L)
+                            // Throttled live seek: the player shows the frame at the
+                            // drag point almost at once, so the preview tracks the
+                            // finger instead of waiting for a still to be decoded.
+                            val now = System.currentTimeMillis()
+                            if (now - lastScrubSeekAt >= 90L &&
+                                kotlin.math.abs(position - lastScrubSeekMs) >= 250L
+                            ) {
+                                lastScrubSeekMs = position
+                                lastScrubSeekAt = now
+                                exoPlayer.seekTo(position)
+                            }
                             scrub = ScrubState((position.toFloat() / d).coerceIn(0f, 1f), position)
                             scrubXpx = (position.toFloat() / d * playerWidthPx).roundToInt()
                         }
 
                         override fun onScrubStop(timeBar: ExoTimeBar, position: Long, canceled: Boolean) {
+                            if (!canceled && position != lastScrubSeekMs) exoPlayer.seekTo(position)
                             scrub = null
                             scrubThumb = null
-                            if (!canceled) exoPlayer.seekTo(position)
                             if (wasPlayingBeforeScrub) exoPlayer.play()
                         }
                     })

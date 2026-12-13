@@ -107,6 +107,14 @@ data class UserAlbumItemEntity(
     val addedAt: Long = System.currentTimeMillis()
 )
 
+/** A device folder (bucket) the user locked. Folders live in MediaStore, so only
+ *  the lock flag is stored here. */
+@Entity(tableName = "locked_folders")
+data class LockedFolderEntity(
+    @PrimaryKey val bucketId: Long,
+    val name: String = ""
+)
+
 /** A "these two groups are the same person" suggestion the user rejected. */
 @Entity(tableName = "merge_dismissed", primaryKeys = ["a", "b"])
 data class MergeDismissedEntity(
@@ -167,6 +175,21 @@ interface HiddenDao {
 
     @Query("DELETE FROM hidden_folders WHERE bucketId = :bucketId")
     suspend fun unhide(bucketId: Long)
+}
+
+@Dao
+interface LockedFolderDao {
+    @Query("SELECT * FROM locked_folders")
+    fun all(): Flow<List<LockedFolderEntity>>
+
+    @Query("SELECT * FROM locked_folders")
+    suspend fun allOnce(): List<LockedFolderEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun lock(e: LockedFolderEntity)
+
+    @Query("DELETE FROM locked_folders WHERE bucketId = :bucketId")
+    suspend fun unlock(bucketId: Long)
 }
 
 @Dao
@@ -382,14 +405,15 @@ interface MediaHashDao {
         FavoriteEntity::class, HiddenFolderEntity::class, HiddenItemEntity::class,
         PersonEntity::class, FaceEntity::class, ContentEntity::class, ScannedEntity::class,
         UserAlbumEntity::class, UserAlbumItemEntity::class, MergeDismissedEntity::class,
-        MediaHashEntity::class
+        MediaHashEntity::class, LockedFolderEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun favoriteDao(): FavoriteDao
     abstract fun hiddenDao(): HiddenDao
+    abstract fun lockedFolderDao(): LockedFolderDao
     abstract fun hiddenItemDao(): HiddenItemDao
     abstract fun personDao(): PersonDao
     abstract fun faceDao(): FaceDao
@@ -456,6 +480,16 @@ object AppDb {
         }
     }
 
+    private val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `locked_folders` (" +
+                    "`bucketId` INTEGER NOT NULL, `name` TEXT NOT NULL, " +
+                    "PRIMARY KEY(`bucketId`))"
+            )
+        }
+    }
+
     private val MIGRATION_7_8 = object : Migration(7, 8) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `faces` ADD COLUMN `quality` REAL NOT NULL DEFAULT 0")
@@ -487,7 +521,7 @@ object AppDb {
             db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "luma.db")
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
+                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
                 )
                 .fallbackToDestructiveMigration()
                 .build()

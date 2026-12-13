@@ -70,6 +70,7 @@ import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.SettingsStore
 import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.HiddenFolderEntity
+import com.ujjaw.lumagallery.data.db.LockedFolderEntity
 import com.ujjaw.lumagallery.data.db.UserAlbumEntity
 import com.ujjaw.lumagallery.ui.ViewerSession
 import com.ujjaw.lumagallery.ui.components.MediaGrid
@@ -95,6 +96,9 @@ fun AlbumsScreen(nav: NavHostController) {
         customItems.groupBy { it.albumId }.mapValues { (_, rows) -> rows.count { MediaLib.find(it.uri) != null } }
     }
 
+    val lockedFolders by AppDb.db.lockedFolderDao().all().collectAsState(initial = emptyList())
+    val lockedFolderIds = remember(lockedFolders) { lockedFolders.map { it.bucketId }.toSet() }
+    var folderMenuFor by remember { mutableStateOf<Album?>(null) }
     var newAlbumDialog by remember { mutableStateOf(false) }
     var newAlbumName by remember { mutableStateOf("") }
     var renamingAlbum by remember { mutableStateOf<UserAlbumEntity?>(null) }
@@ -192,7 +196,12 @@ fun AlbumsScreen(nav: NavHostController) {
                         )
                     }
                     items(albums, key = { "f_${it.bucketId}" }) { album ->
-                        AlbumCard(album) { nav.navigate("album/${album.bucketId}") }
+                        AlbumCard(
+                            album = album,
+                            locked = album.bucketId in lockedFolderIds,
+                            onClick = { nav.navigate("album/${album.bucketId}") },
+                            onLongClick = { folderMenuFor = album }
+                        )
                     }
                 }
             }
@@ -211,6 +220,39 @@ fun AlbumsScreen(nav: NavHostController) {
             }
             newAlbumDialog = false
         }
+    }
+
+    folderMenuFor?.let { album ->
+        val isLocked = album.bucketId in lockedFolderIds
+        AlertDialog(
+            onDismissRequest = { folderMenuFor = null },
+            containerColor = Color(0xFF16161E),
+            title = { Text(album.name, color = Color.White, maxLines = 1) },
+            text = {
+                Column {
+                    TextButton(onClick = {
+                        folderMenuFor = null
+                        nav.navigate("album/${album.bucketId}")
+                    }) { Text("Open", color = Color.White) }
+                    TextButton(onClick = {
+                        folderMenuFor = null
+                        scope.launch {
+                            if (isLocked) AppDb.db.lockedFolderDao().unlock(album.bucketId)
+                            else AppDb.db.lockedFolderDao().lock(LockedFolderEntity(album.bucketId, album.name))
+                        }
+                    }) { Text(if (isLocked) "Remove lock" else "Lock folder", color = Color.White) }
+                    TextButton(onClick = {
+                        folderMenuFor = null
+                        scope.launch {
+                            AppDb.db.hiddenDao().hide(HiddenFolderEntity(album.bucketId, album.name))
+                            MediaLib.refresh(context)
+                        }
+                    }) { Text("Hide folder", color = Color.White) }
+                    TextButton(onClick = { folderMenuFor = null }) { Text("Cancel", color = Color.Gray) }
+                }
+            },
+            confirmButton = {}
+        )
     }
 
     renamingAlbum?.let { album ->
@@ -375,14 +417,31 @@ private fun UserAlbumCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AlbumCard(album: Album, onClick: () -> Unit) {
+private fun AlbumCard(
+    album: Album,
+    locked: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
+) {
     Box(
         Modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
+        if (locked) {
+            Icon(
+                Icons.Filled.Lock,
+                contentDescription = "Locked folder",
+                tint = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(16.dp)
+            )
+        }
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
                 .data(album.coverUri)
@@ -415,6 +474,15 @@ fun AlbumDetailScreen(nav: NavHostController, bucketId: Long) {
     val scope = rememberCoroutineScope()
     val items = MediaLib.items.filter { it.bucketId == bucketId }
     val name = items.firstOrNull()?.bucketName ?: "Album"
+    val lockedFolders by AppDb.db.lockedFolderDao().all().collectAsState(initial = emptyList())
+    val isLocked = lockedFolders.any { it.bucketId == bucketId }
+    var menuOpen by remember { mutableStateOf(false) }
+    var unlocked by remember { mutableStateOf(false) }
+    LaunchedEffect(bucketId, isLocked) {
+        if (isLocked && !unlocked) {
+            requireUnlock(context, "Verify to open this folder") { unlocked = true }
+        }
+    }
 
     Column(
         Modifier
@@ -437,17 +505,62 @@ fun AlbumDetailScreen(nav: NavHostController, bucketId: Long) {
                 fontSize = 17.sp,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = {
-                scope.launch {
-                    AppDb.db.hiddenDao().hide(HiddenFolderEntity(bucketId, name))
-                    MediaLib.refresh(context)
-                    nav.popBackStack()
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, "Folder options", tint = Color.White)
                 }
-            }) {
-                Icon(Icons.Filled.VisibilityOff, "Hide album", tint = Color.White)
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (isLocked) "Remove lock" else "Lock folder") },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch {
+                                if (isLocked) AppDb.db.lockedFolderDao().unlock(bucketId)
+                                else AppDb.db.lockedFolderDao().lock(LockedFolderEntity(bucketId, name))
+                            }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Hide folder") },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch {
+                                AppDb.db.hiddenDao().hide(HiddenFolderEntity(bucketId, name))
+                                MediaLib.refresh(context)
+                                nav.popBackStack()
+                            }
+                        }
+                    )
+                }
             }
         }
-        if (items.isEmpty()) {
+        if (isLocked && !unlocked) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Filled.Lock, null, tint = Color.White)
+                Text(
+                    "Folder is locked",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+                Text(
+                    "Verify your screen lock to see this folder.",
+                    color = Color.Gray,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                TextButton(onClick = {
+                    requireUnlock(context, "Verify to open this folder") { unlocked = true }
+                }) { Text("Unlock", color = AlbumAccent, fontSize = 14.sp) }
+            }
+        } else if (items.isEmpty()) {
             EmptyView("Empty album")
         } else {
             MediaGrid(
