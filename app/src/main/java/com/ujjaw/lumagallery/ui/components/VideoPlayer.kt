@@ -9,9 +9,14 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +55,9 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
+/** What the side bar shows while the user swipes. */
+private data class LevelState(val brightness: Boolean, val percent: Float)
+
 /**
  * FrameLayout around the player that catches vertical swipes: the left half
  * changes screen brightness, the right half changes media volume. Taps and
@@ -60,10 +68,12 @@ private class PlayerGestureLayout(context: Context) : FrameLayout(context) {
     var onStart: ((left: Boolean) -> Unit)? = null
     /** Called on every move with the total vertical distance since the drag started. */
     var onDrag: ((left: Boolean, totalDy: Float, heightPx: Int) -> Unit)? = null
+    /** Called when the finger lifts. */
+    var onEnd: (() -> Unit)? = null
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
-    private val slop = 6f * resources.displayMetrics.density
+    private val slop = 3f * resources.displayMetrics.density
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
@@ -77,7 +87,11 @@ private class PlayerGestureLayout(context: Context) : FrameLayout(context) {
                 val dy = abs(ev.y - downY)
                 if (!dragging && dy > slop && dy > dx) {
                     dragging = true
-                    parent?.requestDisallowInterceptTouchEvent(true)
+                    var parent = parent
+                    while (parent != null) {
+                        parent.requestDisallowInterceptTouchEvent(true)
+                        parent = parent.parent
+                    }
                     onStart?.invoke(downX < width / 2f)
                     return true
                 }
@@ -90,13 +104,12 @@ private class PlayerGestureLayout(context: Context) : FrameLayout(context) {
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
                 if (dragging) {
-                    val totalDy = ev.y - downY
-                    onDrag?.invoke(downX < width / 2f, totalDy, height.coerceAtLeast(1))
+                    onDrag?.invoke(downX < width / 2f, ev.y - downY, height.coerceAtLeast(1))
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 dragging = false
-                parent?.requestDisallowInterceptTouchEvent(false)
+                onEnd?.invoke()
             }
         }
         return true
@@ -113,7 +126,8 @@ private class PlayerGestureLayout(context: Context) : FrameLayout(context) {
  *  - `speed` 0.5×–2×, plus automatic resume from the last saved position and a
  *    save every couple of seconds so closing the viewer never loses the spot.
  *  - `onEnded` lets the viewer play the next clip ("play all").
- *  - Swipe up/down on the left half for brightness, right half for volume.
+ *  - Swipe up/down on the left half for brightness, right half for volume, with
+ *    a level bar on the side being adjusted.
  */
 @Composable
 fun VideoPlayer(
@@ -126,11 +140,11 @@ fun VideoPlayer(
 ) {
     val context = LocalContext.current
     val ended by rememberUpdatedState(onEnded)
-    var hint by remember { mutableStateOf<Pair<String, Int>?>(null) }
-    LaunchedEffect(hint) {
-        if (hint != null) {
-            delay(900)
-            hint = null
+    var level by remember { mutableStateOf<LevelState?>(null) }
+    LaunchedEffect(level) {
+        if (level != null) {
+            delay(700)
+            level = null
         }
     }
 
@@ -222,8 +236,11 @@ fun VideoPlayer(
                                 128
                             ) / 255f
                         }
+                        level = LevelState(true, dragStart[0] * 100f)
                     } else if (audio != null) {
                         dragStartVol[0] = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                        level = LevelState(false, dragStartVol[0] * 100f / max)
                     }
                 }
                 layout.onDrag = { left, totalDy, heightPx ->
@@ -235,13 +252,14 @@ fun VideoPlayer(
                             val attrs = window.attributes
                             attrs.screenBrightness = next
                             window.attributes = attrs
-                            hint = "Brightness" to (next * 100).roundToInt()
+                            level = LevelState(true, next * 100f)
                         }
                     } else if (audio != null) {
                         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                        val next = (dragStartVol[0] - fraction * max).roundToInt().coerceIn(0, max)
-                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
-                        hint = "Volume" to (next * 100 / max)
+                        val exact = (dragStartVol[0] - fraction * max).coerceIn(0f, max.toFloat())
+                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, exact.roundToInt(), 0)
+                        // Show the exact value, not the rounded step, so the bar moves smoothly.
+                        level = LevelState(false, exact * 100f / max)
                     }
                 }
                 layout
@@ -252,18 +270,48 @@ fun VideoPlayer(
             },
             modifier = Modifier.fillMaxSize()
         )
-        hint?.let { (label, percent) ->
-            Text(
-                text = "$label  $percent%",
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+        level?.let { lv ->
+            val percent = lv.percent.roundToInt().coerceIn(0, 100)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.7f))
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+                    .align(if (lv.brightness) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 24.dp)
+            ) {
+                Text(
+                    text = if (lv.brightness) "Brightness" else "Volume",
+                    color = Color.White,
+                    fontSize = 11.sp
+                )
+                Box(
+                    Modifier
+                        .padding(top = 6.dp)
+                        .width(14.dp)
+                        .height(190.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxHeight(lv.percent.coerceIn(0f, 100f) / 100f)
+                            .width(14.dp)
+                            .background(Color.White)
+                    )
+                }
+                Text(
+                    text = "$percent%",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
         }
     }
 }

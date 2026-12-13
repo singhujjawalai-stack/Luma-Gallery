@@ -56,10 +56,11 @@ fun TrashScreen(nav: NavHostController) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { MediaLib.refresh(context) }
 
-    // Trash is private: every entry point asks for the screen lock first.
-    var unlocked by remember { mutableStateOf(BiometricGate.unlocked) }
+    // Trash is private: every visit asks for the screen lock, even if another
+    // private screen was unlocked earlier in this session.
+    var unlocked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!unlocked) requireUnlock(context, "Verify to open Trash", force = true) { unlocked = true }
+        requireUnlock(context, "Verify to open Trash", force = true) { unlocked = true }
     }
     if (!unlocked) {
         Column(
