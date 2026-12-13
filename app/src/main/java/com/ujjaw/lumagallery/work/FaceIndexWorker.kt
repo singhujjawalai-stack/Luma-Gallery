@@ -319,7 +319,7 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
 
         val started = System.currentTimeMillis()
         val vecs = usable.map { it.embedding!!.toFloats() }
-        val labels = clusterEmbeddings(vecs, CW_K, CW_EDGE)
+        val labels = clusterEmbeddings(vecs, CW_K, CW_EDGE, usable.map { it.mediaUri })
         val elapsed = System.currentTimeMillis() - started
 
         val byLabel = HashMap<Int, MutableList<Int>>()
@@ -424,7 +424,8 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
     private fun clusterEmbeddings(
         vecs: List<FloatArray>,
         k: Int,
-        edgeMin: Float
+        edgeMin: Float,
+        photoOf: List<String>? = null
     ): IntArray {
         val n = vecs.size
         if (n <= 1) return IntArray(n)
@@ -491,6 +492,8 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 val j = idx[p]
                 if (j < 0) break
                 if (sims[p] < edgeMin) break
+                // Two faces in the same photo are two different people.
+                if (photoOf != null && photoOf[i] == photoOf[j]) continue
                 if (isNeighbour(j, i)) union(i, j)
             }
         }

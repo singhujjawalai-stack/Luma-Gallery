@@ -325,7 +325,7 @@ fun DuplicatesScreen(nav: NavHostController) {
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            "Tap to choose what to keep",
+                            "Best shot picked · tap to change",
                             color = DupMuted,
                             fontSize = 11.sp
                         )
@@ -398,7 +398,7 @@ private fun DupThumb(item: MediaItem, keep: Boolean, onClick: () -> Unit) {
             modifier = Modifier.fillMaxSize()
         )
         Text(
-            if (keep) "Keep" else "Trash",
+            if (keep) "Best" else "Trash",
             color = Color.White,
             fontSize = 9.sp,
             fontWeight = FontWeight.SemiBold,

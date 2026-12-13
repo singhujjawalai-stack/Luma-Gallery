@@ -107,6 +107,53 @@ fun TrashScreen(nav: NavHostController) {
     val trashed = MediaLib.trashed
     var dialogItem by remember { mutableStateOf<MediaItem?>(null) }
 
+    // Remember when each item first appeared in Trash, so the optional
+    // "remove after 30 days" can tell old items from new ones.
+    var oldItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var askedOld by remember { mutableStateOf(false) }
+    val trashPrefs = remember { context.getSharedPreferences("luma", android.content.Context.MODE_PRIVATE) }
+    LaunchedEffect(trashed.size) {
+        if (trashed.isEmpty()) return@LaunchedEffect
+        val raw = trashPrefs.getString("trash_first_seen", "").orEmpty()
+        val seen = raw.split('\n')
+            .filter { it.contains('\t') }
+            .associate { it.substringBefore('\t') to (it.substringAfter('\t').toLongOrNull() ?: 0L) }
+            .toMutableMap()
+        val now = System.currentTimeMillis()
+        trashed.forEach { if (MediaLib.norm(it.uri) !in seen) seen[MediaLib.norm(it.uri)] = now }
+        trashPrefs.edit()
+            .putString("trash_first_seen", seen.entries.joinToString("\n") { "${it.key}" + "\t" + "${it.value}" })
+            .apply()
+        if (com.ujjaw.lumagallery.data.SettingsStore.autoEmptyTrash) {
+            val cutoff = now - 30L * 24 * 60 * 60 * 1000
+            oldItems = trashed.filter { (seen[MediaLib.norm(it.uri)] ?: now) < cutoff }
+        }
+    }
+    if (oldItems.isNotEmpty() && !askedOld) {
+        AlertDialog(
+            onDismissRequest = { askedOld = true },
+            containerColor = Color(0xFF1B1B24),
+            title = { Text("Remove old trash?", color = Color.White) },
+            text = {
+                Text(
+                    "${oldItems.size} item${if (oldItems.size == 1) "" else "s"} " +
+                        "have been in Trash for more than 30 days.",
+                    color = Color.Gray
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    askedOld = true
+                    launch(MediaLib.deleteForeverRequest(context, oldItems.map { android.net.Uri.parse(it.uri) }))
+                    oldItems = emptyList()
+                }) { Text("Remove", color = Color(0xFFFF5252)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { askedOld = true }) { Text("Keep", color = Color(0xFF82B1FF)) }
+            }
+        )
+    }
+
     fun openViewer(item: MediaItem) {
         val idx = trashed.indexOfFirst { it.uri == item.uri }
         if (idx < 0) return

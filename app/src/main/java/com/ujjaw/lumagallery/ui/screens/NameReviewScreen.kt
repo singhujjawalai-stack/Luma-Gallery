@@ -125,7 +125,18 @@ fun NameReviewScreen(nav: NavHostController) {
         saving = true
         rememberName(value)
         scope.launch {
-            AppDb.db.personDao().rename(person.id, value)
+            // Naming a group with an existing name adds its faces to that person
+            // instead of creating a second "Dipu".
+            val target = AppDb.db.personDao().allOnce()
+                .firstOrNull { it.id != person.id && personLabel(it.name).equals(value, ignoreCase = true) }
+            if (target != null) {
+                AppDb.db.faceDao().moveFaces(person.id, target.id)
+                AppDb.db.personDao().delete(person.id)
+                AppDb.db.personDao().recount(target.id)
+                AvatarStore.delete(person.avatarPath)
+            } else {
+                AppDb.db.personDao().rename(person.id, value)
+            }
             saving = false
         }
     }
@@ -297,6 +308,15 @@ fun NameReviewScreen(nav: NavHostController) {
                 Text(if (saving) "Saving…" else "Save & next")
             }
 
+            Text(
+                "Tip: use a name that already exists to add these photos to that person.",
+                color = ReviewMuted,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+            )
             TextButton(
                 onClick = { showSingles = !showSingles; index = 0 },
                 modifier = Modifier.padding(top = 6.dp)

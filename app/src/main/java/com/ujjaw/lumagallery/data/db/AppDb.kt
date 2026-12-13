@@ -91,7 +91,9 @@ data class FaceEntity(
 data class UserAlbumEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Locked albums ask for the screen lock before showing their photos. */
+    @ColumnInfo(defaultValue = "0") val locked: Boolean = false
 )
 
 @Entity(
@@ -311,6 +313,9 @@ interface UserAlbumDao {
     @Query("UPDATE user_albums SET name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
 
+    @Query("UPDATE user_albums SET locked = :locked WHERE id = :id")
+    suspend fun setLocked(id: Long, locked: Boolean)
+
     @Query("DELETE FROM user_albums WHERE id = :id")
     suspend fun delete(id: Long)
 
@@ -376,7 +381,7 @@ interface MediaHashDao {
         UserAlbumEntity::class, UserAlbumItemEntity::class, MergeDismissedEntity::class,
         MediaHashEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -442,6 +447,12 @@ object AppDb {
         }
     }
 
+    private val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `user_albums` ADD COLUMN `locked` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     private val MIGRATION_7_8 = object : Migration(7, 8) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `faces` ADD COLUMN `quality` REAL NOT NULL DEFAULT 0")
@@ -473,7 +484,7 @@ object AppDb {
             db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "luma.db")
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
+                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
                 )
                 .fallbackToDestructiveMigration()
                 .build()

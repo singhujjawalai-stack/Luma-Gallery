@@ -125,12 +125,7 @@ fun PhotosScreen(nav: NavHostController) {
                     }) { Text("Open", color = Color.White) }
                     TextButton(onClick = {
                         actionItem = null
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = if (item.isVideo) "video/*" else "image/*"
-                            putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(item.uri))
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Share"))
+                        com.ujjaw.lumagallery.util.shareMedia(context, item)
                     }) { Text("Share", color = Color.White) }
                     TextButton(onClick = {
                         actionItem = null
@@ -192,12 +187,7 @@ fun PhotosScreen(nav: NavHostController) {
                         memoryMenu = null
                         val cover = g.items.firstOrNull { !it.isVideo } ?: g.items.firstOrNull()
                         if (cover != null) {
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = if (cover.isVideo) "video/*" else "image/*"
-                                putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(cover.uri))
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(intent, "Share"))
+                            com.ujjaw.lumagallery.util.shareMedia(context, cover, "Share cover")
                         }
                     }) { Text("Share cover", color = Color.White) }
                     TextButton(onClick = { memoryMenu = null }) { Text("Cancel", color = Color.Gray) }
@@ -329,10 +319,10 @@ fun PhotosScreen(nav: NavHostController) {
                     onLongPress = { actionItem = it }
                 )
             }
-            if (memories.isNotEmpty()) {
+            if (!com.ujjaw.lumagallery.data.SettingsStore.hideMemories && memories.isNotEmpty()) {
                 MemoryRow("On this day", memories, nav) { memoryMenu = it }
             }
-            if (months.isNotEmpty()) {
+            if (!com.ujjaw.lumagallery.data.SettingsStore.hideMemories && months.isNotEmpty()) {
                 MemoryRow("Memories", months, nav) { memoryMenu = it }
             }
             MediaGrid(

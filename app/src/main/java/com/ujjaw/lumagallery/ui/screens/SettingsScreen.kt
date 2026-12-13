@@ -123,9 +123,16 @@ fun SettingsScreen(nav: NavHostController) {
         ) {
             item { SectionHeader("Gallery") }
             item {
+                ToggleRow(
+                    title = "Hide memories",
+                    subtitle = "Remove the On this day and Memories rows",
+                    checked = SettingsStore.hideMemories
+                ) { SettingsStore.updateHideMemories(it) }
+            }
+            item {
                 ChipRow(
                     label = "Photo grid columns",
-                    options = listOf("3" to 3, "4" to 4, "5" to 5),
+                    options = listOf("2" to 2, "3" to 3, "4" to 4, "5" to 5, "6" to 6),
                     selected = SettingsStore.gridColumns
                 ) { SettingsStore.updateGridColumns(it) }
             }
@@ -275,6 +282,21 @@ fun SettingsScreen(nav: NavHostController) {
                         }
                     }
                 )
+            }
+
+            item {
+                ToggleRow(
+                    title = "Auto-empty trash",
+                    subtitle = "Ask to remove items kept in Trash for 30 days",
+                    checked = SettingsStore.autoEmptyTrash
+                ) { SettingsStore.updateAutoEmptyTrash(it) }
+            }
+
+            item {
+                NavRow(
+                    title = "Storage",
+                    subtitle = "Space used by photos, videos, folders and trash"
+                ) { nav.navigate("storage") }
             }
 
             item {

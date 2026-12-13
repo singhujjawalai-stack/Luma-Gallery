@@ -36,6 +36,22 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Leaving the app while a video is open shrinks the player to a floating
+        // window, so playback keeps going while the user does something else.
+        if (android.os.Build.VERSION.SDK_INT >= 26 &&
+            com.ujjaw.lumagallery.util.PlaybackState.videoVisible &&
+            !isInPictureInPictureMode
+        ) {
+            runCatching {
+                enterPictureInPictureMode(
+                    android.app.PictureInPictureParams.Builder().build()
+                )
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

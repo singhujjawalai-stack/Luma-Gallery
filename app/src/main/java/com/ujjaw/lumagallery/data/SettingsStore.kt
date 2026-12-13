@@ -27,6 +27,12 @@ object SettingsStore {
     /** Master switch for the "Trash holds X MB" banner on the Photos screen. */
     var trashReminder by mutableStateOf(true)
         private set
+    /** Ask to remove Trash items that are 30+ days old when Trash opens. */
+    var autoEmptyTrash by mutableStateOf(false)
+        private set
+    /** Hide the "On this day" and "Memories" rows on Photos. */
+    var hideMemories by mutableStateOf(false)
+        private set
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("luma_settings", Context.MODE_PRIVATE)
@@ -37,11 +43,23 @@ object SettingsStore {
         wifiOnly = prefs.getBoolean("wifi_only", false)
         fastIndex = prefs.getBoolean("fast_index", true)
         trashReminder = prefs.getBoolean("trash_reminder", true)
+        autoEmptyTrash = prefs.getBoolean("auto_empty_trash", false)
+        hideMemories = prefs.getBoolean("hide_memories", false)
     }
 
     fun updateSlideshow(ms: Long) {
         slideshowMs = ms
         if (::prefs.isInitialized) prefs.edit().putLong("slideshow_ms", ms).apply()
+    }
+
+    fun updateAutoEmptyTrash(value: Boolean) {
+        autoEmptyTrash = value
+        if (::prefs.isInitialized) prefs.edit().putBoolean("auto_empty_trash", value).apply()
+    }
+
+    fun updateHideMemories(value: Boolean) {
+        hideMemories = value
+        if (::prefs.isInitialized) prefs.edit().putBoolean("hide_memories", value).apply()
     }
 
     fun updateGridColumns(n: Int) {

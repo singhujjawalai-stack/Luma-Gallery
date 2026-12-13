@@ -116,6 +116,8 @@ fun MergeSuggestionsScreen(nav: NavHostController) {
             val byPerson = faces.groupBy { it.personId }
             // Cap the faces used per group: the best-quality few carry the identity,
             // and huge groups otherwise dominate the scan time.
+            val photosOf = HashMap<Long, Set<String>>()
+            for ((pid, fs) in byPerson) photosOf[pid] = fs.map { it.mediaUri }.toSet()
             val vectors = ArrayList<Pair<PersonEntity, FloatArray>>()
             for (p in persons) {
                 val fs = byPerson[p.id] ?: continue
@@ -134,6 +136,9 @@ fun MergeSuggestionsScreen(nav: NavHostController) {
                     if (pa.name.isNotBlank() && pa.name == pb.name) continue
                     val key = "${minOf(pa.id, pb.id)}:${maxOf(pa.id, pb.id)}"
                     if (key in dismissed) continue
+                    // If both groups have a face in the same photo, they are two people.
+                    val shared = photosOf[pa.id]?.any { it in (photosOf[pb.id] ?: emptySet()) } == true
+                    if (shared) continue
                     val s = similarity(va, vb)
                     if (s >= MERGE_THRESHOLD) {
                         val (first, second) = if (pa.count >= pb.count) pa to pb else pb to pa

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
@@ -40,7 +41,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +73,7 @@ import com.ujjaw.lumagallery.data.db.HiddenFolderEntity
 import com.ujjaw.lumagallery.data.db.UserAlbumEntity
 import com.ujjaw.lumagallery.ui.ViewerSession
 import com.ujjaw.lumagallery.ui.components.MediaGrid
+import com.ujjaw.lumagallery.ui.components.requireUnlock
 import com.ujjaw.lumagallery.ui.components.pinchToZoomSteps
 import kotlinx.coroutines.launch
 
@@ -170,6 +175,7 @@ fun AlbumsScreen(nav: NavHostController) {
                             album = album,
                             coverUri = customCovers[album.id],
                             count = customCounts[album.id] ?: 0,
+                            locked = album.locked,
                             onClick = { nav.navigate("ualbum/${album.id}") },
                             onLongClick = { renamingAlbum = album }
                         )
@@ -308,6 +314,7 @@ private fun UserAlbumCard(
     album: UserAlbumEntity,
     coverUri: String?,
     count: Int,
+    locked: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -327,6 +334,17 @@ private fun UserAlbumCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Filled.PhotoLibrary, null, tint = Color(0xFF4A4A5A), modifier = Modifier.size(40.dp))
+            }
+            if (locked) {
+                Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = "Locked album",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(16.dp)
+                )
             }
         } else {
             AsyncImage(
@@ -459,6 +477,48 @@ fun UserAlbumScreen(nav: NavHostController, albumId: Long) {
     var menuOpen by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var unlocked by remember { mutableStateOf(false) }
+
+    LaunchedEffect(album?.id, album?.locked) {
+        if (album?.locked == true) {
+            requireUnlock(context, "Verify to open this album") { unlocked = true }
+        }
+    }
+
+    // Export copies the album into a ZIP file the user picks, all on-device.
+    val zipLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        java.util.zip.ZipOutputStream(out).use { zip ->
+                            items.forEachIndexed { i, item ->
+                                context.contentResolver.openInputStream(android.net.Uri.parse(item.uri))?.use { input ->
+                                    zip.putNextEntry(
+                                        java.util.zip.ZipEntry(
+                                            i.toString().padStart(3, '0') + "_" + item.name
+                                        )
+                                    )
+                                    input.copyTo(zip)
+                                    zip.closeEntry()
+                                }
+                            }
+                        }
+                    }
+                    true
+                }.getOrDefault(false)
+            }
+            android.widget.Toast.makeText(
+                context,
+                if (ok) "Album exported" else "Export failed",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     Column(
         Modifier
@@ -491,13 +551,33 @@ fun UserAlbumScreen(nav: NavHostController, albumId: Long) {
                         onClick = { menuOpen = false; renaming = true }
                     )
                     DropdownMenuItem(
+                        text = { Text(if (album?.locked == true) "Remove lock" else "Lock album") },
+                        onClick = {
+                            menuOpen = false
+                            val next = album?.locked != true
+                            scope.launch { AppDb.db.userAlbumDao().setLocked(albumId, next) }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Export as ZIP") },
+                        onClick = {
+                            menuOpen = false
+                            zipLauncher.launch("${album?.name ?: "album"}.zip")
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Delete album") },
                         onClick = { menuOpen = false; deleting = true }
                     )
                 }
             }
         }
-        if (items.isEmpty()) {
+        if (album?.locked == true && !unlocked) {
+            EmptyView(
+                "Album is locked",
+                "Verify your screen lock to see this album."
+            )
+        } else if (items.isEmpty()) {
             EmptyView(
                 "Album is empty",
                 "Long-press photos anywhere in the gallery and choose Add to album."

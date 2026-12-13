@@ -71,6 +71,7 @@ import com.ujjaw.lumagallery.ui.screens.PeopleScreen
 import com.ujjaw.lumagallery.ui.screens.PhotosScreen
 import com.ujjaw.lumagallery.ui.screens.SearchScreen
 import com.ujjaw.lumagallery.ui.screens.SettingsScreen
+import com.ujjaw.lumagallery.ui.screens.StorageScreen
 import com.ujjaw.lumagallery.ui.screens.TrashScreen
 import com.ujjaw.lumagallery.ui.screens.TrimVideoScreen
 import com.ujjaw.lumagallery.ui.screens.UserAlbumScreen
@@ -213,6 +214,7 @@ private fun MainNav() {
                 UserAlbumScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
             }
             composable("duplicates") { DuplicatesScreen(nav) }
+            composable("storage") { StorageScreen(nav) }
             composable("person/{id}") { e ->
                 PersonScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
             }

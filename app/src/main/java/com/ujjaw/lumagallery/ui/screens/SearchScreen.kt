@@ -133,12 +133,23 @@ fun SearchScreen(nav: NavHostController) {
             .distinctBy { it.uri }
     }
 
-    val personUris = remember(faces, personId) {
-        if (personId < 0) emptySet()
-        else faces.filter { it.personId == personId }.map { MediaLib.norm(it.mediaUri) }.toSet()
+    // Typing a name finds that person even when no avatar was picked.
+    val matchedPeople = remember(query, namedPeople) {
+        val q = query.trim()
+        if (q.length < 2) emptyList()
+        else namedPeople.filter { personLabel(it.name).contains(q, ignoreCase = true) }
+    }
+    val targetPersonIds = remember(personId, matchedPeople) {
+        if (personId >= 0) setOf(personId) else matchedPeople.map { it.id }.toSet()
+    }
+    val personUris = remember(faces, targetPersonIds) {
+        if (targetPersonIds.isEmpty()) emptySet()
+        else faces.filter { it.personId in targetPersonIds }
+            .map { MediaLib.norm(it.mediaUri) }
+            .toSet()
     }
     val peopleResults = remember(personUris, MediaLib.items, cutoff) {
-        if (personId < 0) emptyList()
+        if (personUris.isEmpty()) emptyList()
         else MediaLib.items
             .filter { MediaLib.norm(it.uri) in personUris && inRange(it.dateTaken) }
             .distinctBy { it.uri }
@@ -203,11 +214,12 @@ fun SearchScreen(nav: NavHostController) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf("Names" to 0, "Content" to 1, "People" to 2).forEach { (label, v) ->
+            val counts = intArrayOf(nameResults.size, contentResults.size, peopleResults.size)
+            listOf("Files" to 0, "Text" to 1, "People" to 2).forEach { (label, v) ->
                 FilterChip(
                     selected = mode == v,
                     onClick = { mode = v },
-                    label = { Text(label) },
+                    label = { Text(if (counts[v] > 0) "$label ${counts[v]}" else label) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFF82B1FF),
                         selectedLabelColor = Color.Black
@@ -320,7 +332,7 @@ fun SearchScreen(nav: NavHostController) {
                     ) { Text("Index photos") }
                 }
             }
-        } else if (mode == 2 && selectedPerson == null) {
+        } else if (mode == 2 && results.isEmpty() && matchedPeople.isEmpty() && personId < 0) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -329,7 +341,7 @@ fun SearchScreen(nav: NavHostController) {
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    if (namedPeople.isEmpty()) "No named people yet" else "Pick a person",
+                    if (namedPeople.isEmpty()) "No named people yet" else "Pick a person, or type a name",
                     color = Color.White,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 17.sp

@@ -163,6 +163,8 @@ fun VideoPlayer(
         }
     }
     DisposableEffect(exoPlayer) {
+        // While this screen is open, pressing Home can shrink playback to PiP.
+        com.ujjaw.lumagallery.util.PlaybackState.videoVisible = true
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) {
@@ -173,6 +175,7 @@ fun VideoPlayer(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            com.ujjaw.lumagallery.util.PlaybackState.videoVisible = false
             VideoProgressStore.save(
                 context,
                 uri,

@@ -146,14 +146,7 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
     fun current(): com.ujjaw.lumagallery.data.MediaItem? = items.getOrNull(pagerState.currentPage)
 
     fun share(item: com.ujjaw.lumagallery.data.MediaItem) {
-        val uri = android.net.Uri.parse(item.uri)
-        val type = if (item.isVideo) "video/*" else "image/*"
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            this.type = type
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "Share"))
+        com.ujjaw.lumagallery.util.shareMedia(context, item)
     }
 
     fun trash(item: com.ujjaw.lumagallery.data.MediaItem) {

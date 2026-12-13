@@ -174,12 +174,7 @@ fun MediaGrid(
                 Column {
                     TextButton(onClick = {
                         actionItem = null
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = if (item.isVideo) "video/*" else "image/*"
-                            putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(item.uri))
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Share"))
+                        com.ujjaw.lumagallery.util.shareMedia(context, item)
                     }) { Text("Share", color = Color.White) }
 
                     TextButton(onClick = {
