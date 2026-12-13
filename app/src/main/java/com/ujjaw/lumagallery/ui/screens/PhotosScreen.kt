@@ -35,7 +35,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import com.ujjaw.lumagallery.data.db.HiddenItemEntity
-import com.ujjaw.lumagallery.ui.components.requireUnlock
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -296,7 +295,7 @@ fun PhotosScreen(nav: NavHostController) {
                         fontSize = 11.sp
                     )
                 }
-                TextButton(onClick = { requireUnlock(context, "Verify to open Trash") { nav.navigate("trash") } }) {
+                TextButton(onClick = { nav.navigate("trash") }) {
                     Text("Open", color = Color(0xFF82B1FF), fontSize = 12.sp)
                 }
                 IconButton(onClick = {

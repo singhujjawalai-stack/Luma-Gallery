@@ -182,7 +182,7 @@ fun SettingsScreen(nav: NavHostController) {
                 NavRow(
                     title = "Trash",
                     subtitle = if (MediaLib.trashed.isEmpty()) "Trash is empty" else "${MediaLib.trashed.size} items in trash"
-                ) { requireUnlock(context) { nav.navigate("trash") } }
+                ) { nav.navigate("trash") }
             }
 
             item { SectionHeader("Names & faces") }

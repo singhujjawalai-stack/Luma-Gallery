@@ -31,9 +31,10 @@ private fun Context.activityOrNull(): Activity? {
 fun requireUnlock(
     context: Context,
     subtitle: String = "Verify to open your private items",
+    force: Boolean = false,
     onPass: () -> Unit
 ) {
-    if (BiometricGate.unlocked) {
+    if (BiometricGate.unlocked && !force) {
         onPass()
         return
     }

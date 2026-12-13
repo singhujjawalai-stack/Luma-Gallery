@@ -59,7 +59,7 @@ fun TrashScreen(nav: NavHostController) {
     // Trash is private: every entry point asks for the screen lock first.
     var unlocked by remember { mutableStateOf(BiometricGate.unlocked) }
     LaunchedEffect(Unit) {
-        if (!unlocked) requireUnlock(context, "Verify to open Trash") { unlocked = true }
+        if (!unlocked) requireUnlock(context, "Verify to open Trash", force = true) { unlocked = true }
     }
     if (!unlocked) {
         Column(
@@ -85,7 +85,7 @@ fun TrashScreen(nav: NavHostController) {
                 modifier = Modifier.padding(top = 6.dp)
             )
             TextButton(onClick = {
-                requireUnlock(context, "Verify to open Trash") { unlocked = true }
+                requireUnlock(context, "Verify to open Trash", force = true) { unlocked = true }
             }) { Text("Unlock") }
         }
         return

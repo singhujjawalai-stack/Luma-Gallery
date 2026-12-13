@@ -63,7 +63,7 @@ private class PlayerGestureLayout(context: Context) : FrameLayout(context) {
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
-    private val slop = 24f * resources.displayMetrics.density
+    private val slop = 6f * resources.displayMetrics.density
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
@@ -75,8 +75,9 @@ private class PlayerGestureLayout(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_MOVE -> {
                 val dx = abs(ev.x - downX)
                 val dy = abs(ev.y - downY)
-                if (!dragging && dy > slop && dy > dx * 1.5f) {
+                if (!dragging && dy > slop && dy > dx) {
                     dragging = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     onStart?.invoke(downX < width / 2f)
                     return true
                 }
@@ -93,7 +94,10 @@ private class PlayerGestureLayout(context: Context) : FrameLayout(context) {
                     onDrag?.invoke(downX < width / 2f, totalDy, height.coerceAtLeast(1))
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
         }
         return true
     }
