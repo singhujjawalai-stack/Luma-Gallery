@@ -877,6 +877,30 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             }
         }
 
+        if (media.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Photos of ${personLabel(person.name)}",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = {
+                    com.ujjaw.lumagallery.ui.MemorySession.set(
+                        "${personLabel(person.name)} memories",
+                        "${media.size} photos",
+                        media
+                    )
+                    nav.navigate("memory")
+                }) { Text("Memories", color = PeopleAccent, fontSize = 13.sp) }
+            }
+        }
+
         if (media.isEmpty()) {
             EmptyView("No photos", "This group has faces but its photos aren't available right now.")
         } else {

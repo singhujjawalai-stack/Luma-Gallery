@@ -477,6 +477,7 @@ fun UserAlbumScreen(nav: NavHostController, albumId: Long) {
     var menuOpen by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var newestFirst by remember { mutableStateOf(true) }
     val context = LocalContext.current
     var unlocked by remember { mutableStateOf(false) }
 
@@ -551,6 +552,10 @@ fun UserAlbumScreen(nav: NavHostController, albumId: Long) {
                         onClick = { menuOpen = false; renaming = true }
                     )
                     DropdownMenuItem(
+                        text = { Text(if (newestFirst) "Oldest first" else "Newest first") },
+                        onClick = { menuOpen = false; newestFirst = !newestFirst }
+                    )
+                    DropdownMenuItem(
                         text = { Text(if (album?.locked == true) "Remove lock" else "Lock album") },
                         onClick = {
                             menuOpen = false
@@ -583,11 +588,15 @@ fun UserAlbumScreen(nav: NavHostController, albumId: Long) {
                 "Long-press photos anywhere in the gallery and choose Add to album."
             )
         } else {
+            val shown = remember(items, newestFirst) {
+                if (newestFirst) items.sortedByDescending { it.dateTaken }
+                else items.sortedBy { it.dateTaken }
+            }
             MediaGrid(
-                items = items,
+                items = shown,
                 onOpen = { idx ->
                     ViewerSession.items.clear()
-                    ViewerSession.items.addAll(items)
+                    ViewerSession.items.addAll(shown)
                     nav.navigate("viewer/$idx")
                 },
                 onEdit = { item -> nav.navigate("editor/${item.id}") },

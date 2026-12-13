@@ -3,6 +3,8 @@
     <string name="app_name">Luma Gallery</string>
 
     <string name="widget_label">Luma photo</string>
+    <string name="widget_memory">Luma on this day</string>
+    <string name="widget_person">Luma person</string>
 
     <string name="shortcut_favorites">Favorites</string>
     <string name="shortcut_favorites_long">Open your favorite photos</string>

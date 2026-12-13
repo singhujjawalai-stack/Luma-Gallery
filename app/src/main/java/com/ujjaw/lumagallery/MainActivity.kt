@@ -28,6 +28,7 @@ class MainActivity : FragmentActivity() {
         // App shortcuts (Favorites, Search, People, Duplicates) ask for a screen.
         StartRoute.request(intent?.getStringExtra("shortcut_route"))
         resetPeopleOnce()
+        com.ujjaw.lumagallery.util.syncPersonShortcuts(applicationContext)
         enableEdgeToEdge()
         setContent {
             LumaTheme {
