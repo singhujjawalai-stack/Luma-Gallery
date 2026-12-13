@@ -8,7 +8,6 @@ import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,12 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
@@ -51,9 +49,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar as ExoTimeBar
-import com.ujjaw.lumagallery.util.SeekThumbCache
 import com.ujjaw.lumagallery.util.VideoProgressStore
-import com.ujjaw.lumagallery.util.extractSeekFrame
 import com.ujjaw.lumagallery.util.formatDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -162,11 +158,11 @@ fun VideoPlayer(
     val ended by rememberUpdatedState(onEnded)
     var level by remember { mutableStateOf<LevelState?>(null) }
 
-    // Seek-bar preview: while the user drags the bar, show the still at that
-    // point in an overflow tooltip above the finger and pause playback, so
-    // the picture does not fight the drag. Playback resumes on release.
+    // Seek preview: while the user drags the bar, the player seeks live
+    // (throttled below), so the video itself shows the frame at the drag
+    // point. Above it, only the time pill floats — there is no separate
+    // still picture, so nothing sits empty waiting for a decode.
     var scrub by remember { mutableStateOf<ScrubState?>(null) }
-    var scrubThumb by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var scrubXpx by remember { mutableStateOf(0) }
     var playerWidthPx by remember { mutableStateOf(0) }
     var wasPlayingBeforeScrub by remember { mutableStateOf(false) }
@@ -175,28 +171,6 @@ fun VideoPlayer(
     // itself, so the preview follows the finger with no extra decoding.
     var lastScrubSeekMs by remember { mutableStateOf(0L) }
     var lastScrubSeekAt by remember { mutableStateOf(0L) }
-    var scrubGen by remember { mutableStateOf(0) }
-    LaunchedEffect(scrub?.positionMs) {
-        val s = scrub ?: run { scrubThumb = null; return@LaunchedEffect }
-        scrubGen++
-        val gen = scrubGen
-        // Wait for the finger to settle before asking the decoder for a still:
-        // extracting on every move event pegs a codec thread and the picture
-        // never lands during a fast drag.
-        delay(250)
-        if (scrubGen != gen || scrub == null) return@LaunchedEffect
-        val bucket = (s.positionMs / 1500L).toInt()
-        val cached = SeekThumbCache.get(uri, bucket)
-        if (cached != null) {
-            scrubThumb = cached
-            return@LaunchedEffect
-        }
-        val frame = extractSeekFrame(context, uri, s.positionMs) ?: return@LaunchedEffect
-        SeekThumbCache.put(uri, bucket, frame)
-        if (scrubGen == gen && scrub != null && kotlin.math.abs(scrub!!.positionMs - s.positionMs) <= 1500L) {
-            scrubThumb = frame
-        }
-    }
     LaunchedEffect(level) {
         if (level != null) {
             delay(700)
@@ -244,16 +218,6 @@ fun VideoPlayer(
     }
     LaunchedEffect(exoPlayer, speed) {
         exoPlayer.setPlaybackSpeed(speed.coerceIn(0.25f, 3f))
-    }
-    // If the live seek already shows the frame at the drag point, the tooltip
-    // still is not needed; clear it so the picture is never a stale one.
-    LaunchedEffect(scrub, exoPlayer.currentPosition) {
-        val s = scrub ?: return@LaunchedEffect
-        if (exoPlayer.playbackState == Player.STATE_READY &&
-            kotlin.math.abs(exoPlayer.currentPosition - s.positionMs) <= 300L
-        ) {
-            scrubThumb = null
-        }
     }
     LaunchedEffect(exoPlayer, active) {
         if (active) exoPlayer.play() else exoPlayer.pause()
@@ -373,7 +337,6 @@ fun VideoPlayer(
                         override fun onScrubStop(timeBar: ExoTimeBar, position: Long, canceled: Boolean) {
                             if (!canceled && position != lastScrubSeekMs) exoPlayer.seekTo(position)
                             scrub = null
-                            scrubThumb = null
                             if (wasPlayingBeforeScrub) exoPlayer.play()
                         }
                     })
@@ -383,49 +346,26 @@ fun VideoPlayer(
                 .fillMaxSize()
                 .onGloballyPositioned { playerWidthPx = it.size.width }
         )
-        // Frame preview above the finger while the seek bar is dragged.
+        // Time pill above the finger while the seek bar is dragged. The live
+        // frame is the video behind it, so the pill is the only overlay.
         scrub?.let { s ->
-            val thumbWidthDp = 132.dp
-            val thumbPx = with(density) { thumbWidthDp.toPx().roundToInt() }
-            val leftPx = (scrubXpx - thumbPx / 2).coerceIn(0, (playerWidthPx - thumbPx).coerceAtLeast(0))
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            val pillWidthPx = with(density) { 64.dp.toPx().roundToInt() }
+            val leftPx = (scrubXpx - pillWidthPx / 2).coerceIn(4, (playerWidthPx - pillWidthPx - 4).coerceAtLeast(4))
+            Text(
+                text = formatDuration(s.positionMs),
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .offset { IntOffset(leftPx, 0) }
-                    .padding(bottom = 92.dp)
-                    .width(thumbWidthDp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .padding(bottom = 72.dp)
+                    .width(64.dp)
+                    .clip(RoundedCornerShape(50))
                     .background(Color.Black.copy(alpha = 0.75f))
-                    .padding(6.dp)
-            ) {
-                val still = scrubThumb
-                if (still != null) {
-                    Image(
-                        bitmap = still.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .width(thumbWidthDp)
-                            .height(74.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                    )
-                } else {
-                    Box(
-                        Modifier
-                            .width(thumbWidthDp)
-                            .height(74.dp)
-                            .background(Color(0xFF2A2A33))
-                    )
-                }
-                Text(
-                    text = formatDuration(s.positionMs),
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
+                    .padding(vertical = 5.dp)
+            )
         }
         level?.let { lv ->
             val percent = lv.percent.roundToInt().coerceIn(0, 100)
