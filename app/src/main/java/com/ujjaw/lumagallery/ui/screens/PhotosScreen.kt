@@ -269,9 +269,7 @@ fun PhotosScreen(nav: NavHostController) {
             }
         }
 
-        val showTrashBanner = SettingsStore.trashReminder &&
-            SettingsStore.trashMutedUntil <= System.currentTimeMillis() &&
-            trashed.isNotEmpty()
+        val showTrashBanner = SettingsStore.trashReminder && trashed.isNotEmpty()
         if (showTrashBanner) {
             Row(
                 Modifier

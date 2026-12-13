@@ -24,8 +24,6 @@ object SettingsStore {
     /** Fast (small decode) indexing, or full quality for better recognition. */
     var fastIndex by mutableStateOf(true)
         private set
-    var trashMutedUntil by mutableStateOf(0L)
-        private set
     /** Master switch for the "Trash holds X MB" banner on the Photos screen. */
     var trashReminder by mutableStateOf(true)
         private set
@@ -38,7 +36,6 @@ object SettingsStore {
         showDateHeaders = prefs.getBoolean("show_date_headers", true)
         wifiOnly = prefs.getBoolean("wifi_only", false)
         fastIndex = prefs.getBoolean("fast_index", true)
-        trashMutedUntil = prefs.getLong("trash_muted_until", 0L)
         trashReminder = prefs.getBoolean("trash_reminder", true)
     }
 
@@ -72,26 +69,10 @@ object SettingsStore {
         if (::prefs.isInitialized) prefs.edit().putBoolean("fast_index", value).apply()
     }
 
-    /**
-     * Turns the trash banner on or off. Turning it on clears any "remind me
-     * later" mute, so the banner comes back at once.
-     */
+    /** Shows or hides the trash banner. */
     fun updateTrashReminder(value: Boolean) {
         trashReminder = value
-        if (value) trashMutedUntil = 0L
-        if (::prefs.isInitialized) {
-            prefs.edit()
-                .putBoolean("trash_reminder", value)
-                .putLong("trash_muted_until", trashMutedUntil)
-                .apply()
-        }
-    }
-
-    /** "Remind me later" on the trash banner. */
-    fun muteTrashReminder(days: Int) {
-        val until = System.currentTimeMillis() + days * 24L * 60 * 60 * 1000
-        trashMutedUntil = until
-        if (::prefs.isInitialized) prefs.edit().putLong("trash_muted_until", until).apply()
+        if (::prefs.isInitialized) prefs.edit().putBoolean("trash_reminder", value).apply()
     }
 
     /** Sorts a media list according to the user's choice. */
