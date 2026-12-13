@@ -25,6 +25,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import com.ujjaw.lumagallery.data.db.HiddenItemEntity
+import com.ujjaw.lumagallery.ui.components.requireUnlock
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +77,13 @@ private val SORT_LABELS = listOf("Newest first", "Oldest first", "Largest first"
 @Composable
 fun PhotosScreen(nav: NavHostController) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val items = MediaLib.items
+    var actionItem by remember { mutableStateOf<com.ujjaw.lumagallery.data.MediaItem?>(null) }
+    var memoryMenu by remember { mutableStateOf<MemoryGroup?>(null) }
+    val trashLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { MediaLib.refresh(context) }
     var kind by remember { mutableIntStateOf(0) } // 0 = all, 1 = photos, 2 = videos, 3 = favorites
     var sortMenu by remember { mutableStateOf(false) }
     var trashBanner by remember {
@@ -89,6 +108,108 @@ fun PhotosScreen(nav: NavHostController) {
     }
 
     val trashed = MediaLib.trashed
+
+    val shownItem = actionItem
+    if (shownItem != null) {
+        val item = shownItem
+        AlertDialog(
+            onDismissRequest = { actionItem = null },
+            containerColor = Color(0xFF16161E),
+            title = { Text(item.name, color = Color.White, fontSize = 15.sp, maxLines = 1) },
+            text = {
+                Column {
+                    TextButton(onClick = {
+                        actionItem = null
+                        val idx = filtered.indexOf(item)
+                        if (idx >= 0) {
+                            ViewerSession.items.clear()
+                            ViewerSession.items.addAll(filtered)
+                            nav.navigate("viewer/$idx")
+                        }
+                    }) { Text("Open", color = Color.White) }
+                    TextButton(onClick = {
+                        actionItem = null
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = if (item.isVideo) "video/*" else "image/*"
+                            putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(item.uri))
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share"))
+                    }) { Text("Share", color = Color.White) }
+                    TextButton(onClick = {
+                        actionItem = null
+                        scope.launch { MediaLib.toggleFavorite(item.uri) }
+                    }) {
+                        Text(
+                            if (MediaLib.norm(item.uri) in favSet) "Remove from favorites" else "Add to favorites",
+                            color = Color.White
+                        )
+                    }
+                    TextButton(onClick = {
+                        actionItem = null
+                        scope.launch {
+                            AppDb.db.hiddenItemDao().hide(HiddenItemEntity(item.uri))
+                            MediaLib.refresh(context)
+                            Toast.makeText(context, "Hidden from gallery", Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("Hide from gallery", color = Color.White) }
+                    TextButton(onClick = {
+                        actionItem = null
+                        val pi = MediaLib.trashRequest(context, listOf(android.net.Uri.parse(item.uri)))
+                        if (pi != null) {
+                            trashLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                        } else {
+                            MediaLib.refresh(context)
+                        }
+                    }) { Text("Move to trash", color = Color(0xFFFF5252)) }
+                    TextButton(onClick = { actionItem = null }) { Text("Cancel", color = Color.Gray) }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    val shownMemory = memoryMenu
+    if (shownMemory != null) {
+        val g = shownMemory
+        AlertDialog(
+            onDismissRequest = { memoryMenu = null },
+            containerColor = Color(0xFF16161E),
+            title = { Text(g.title, color = Color.White, fontSize = 15.sp) },
+            text = {
+                Column {
+                    Text(g.subtitle, color = Color(0xFF8A8FA3), fontSize = 12.sp)
+                    TextButton(onClick = {
+                        memoryMenu = null
+                        MemorySession.set(g.title, g.subtitle, g.items)
+                        nav.navigate("memory")
+                    }) { Text("Play slideshow", color = Color.White) }
+                    TextButton(onClick = {
+                        memoryMenu = null
+                        if (g.items.isNotEmpty()) {
+                            ViewerSession.items.clear()
+                            ViewerSession.items.addAll(g.items)
+                            nav.navigate("viewer/0")
+                        }
+                    }) { Text("Open first item", color = Color.White) }
+                    TextButton(onClick = {
+                        memoryMenu = null
+                        val cover = g.items.firstOrNull { !it.isVideo } ?: g.items.firstOrNull()
+                        if (cover != null) {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = if (cover.isVideo) "video/*" else "image/*"
+                                putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(cover.uri))
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Share"))
+                        }
+                    }) { Text("Share cover", color = Color.White) }
+                    TextButton(onClick = { memoryMenu = null }) { Text("Cancel", color = Color.Gray) }
+                }
+            },
+            confirmButton = {}
+        )
+    }
 
     Column(
         Modifier
@@ -175,7 +296,7 @@ fun PhotosScreen(nav: NavHostController) {
                         fontSize = 11.sp
                     )
                 }
-                TextButton(onClick = { nav.navigate("trash") }) {
+                TextButton(onClick = { requireUnlock(context, "Verify to open Trash") { nav.navigate("trash") } }) {
                     Text("Open", color = Color(0xFF82B1FF), fontSize = 12.sp)
                 }
                 IconButton(onClick = {
@@ -201,13 +322,21 @@ fun PhotosScreen(nav: NavHostController) {
             val memories = remember(filtered) { onThisDay(filtered) }
             val months = remember(filtered) { monthMemories(filtered) }
             if (recent.isNotEmpty()) {
-                RecentRow(recent, nav)
+                RecentRow(
+                    items = recent,
+                    onOpen = { idx ->
+                        ViewerSession.items.clear()
+                        ViewerSession.items.addAll(recent)
+                        nav.navigate("viewer/$idx")
+                    },
+                    onLongPress = { actionItem = it }
+                )
             }
             if (memories.isNotEmpty()) {
-                MemoryRow("On this day", memories, nav)
+                MemoryRow("On this day", memories, nav) { memoryMenu = it }
             }
             if (months.isNotEmpty()) {
-                MemoryRow("Memories", months, nav)
+                MemoryRow("Memories", months, nav) { memoryMenu = it }
             }
             MediaGrid(
                 items = filtered,
@@ -224,8 +353,14 @@ fun PhotosScreen(nav: NavHostController) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecentRow(items: List<com.ujjaw.lumagallery.data.MediaItem>, nav: NavHostController) {
+private fun RecentRow(
+    items: List<com.ujjaw.lumagallery.data.MediaItem>,
+    onOpen: (Int) -> Unit,
+    onLongPress: (com.ujjaw.lumagallery.data.MediaItem) -> Unit
+) {
+    val context = LocalContext.current
     Column(Modifier.padding(top = 8.dp)) {
         Text(
             text = "Recently viewed",
@@ -244,26 +379,40 @@ private fun RecentRow(items: List<com.ujjaw.lumagallery.data.MediaItem>, nav: Na
                         .width(84.dp)
                         .height(84.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            ViewerSession.items.clear()
-                            ViewerSession.items.addAll(items)
-                            nav.navigate("viewer/${items.indexOf(item)}")
-                        }
+                        .combinedClickable(
+                            onClick = { onOpen(items.indexOf(item)) },
+                            onLongClick = { onLongPress(item) }
+                        )
                 ) {
+                    // Videos need a frame decoder, else the tile stays blank.
                     AsyncImage(
-                        model = item.uri,
+                        model = ImageRequest.Builder(context)
+                            .data(item.uri)
+                            .apply { if (item.isVideo) decoderFactory(VideoFrameDecoder.Factory()) }
+                            .build(),
                         contentDescription = item.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                    if (item.isVideo) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = "Video",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(4.dp)
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostController) {
+private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostController, onLongPress: (MemoryGroup) -> Unit) {
     val context = LocalContext.current
     Column(Modifier.padding(top = 8.dp)) {
         Text(
@@ -287,10 +436,13 @@ private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostCont
                         .width(150.dp)
                         .height(110.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            MemorySession.set(g.title, g.subtitle, g.items)
-                            nav.navigate("memory")
-                        }
+                        .combinedClickable(
+                            onClick = {
+                                MemorySession.set(g.title, g.subtitle, g.items)
+                                nav.navigate("memory")
+                            },
+                            onLongClick = { onLongPress(g) }
+                        )
                 ) {
                     AsyncImage(
                         model = ImageRequest.Builder(context)

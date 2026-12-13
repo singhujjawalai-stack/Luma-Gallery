@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +45,8 @@ import coil.request.ImageRequest
 import com.ujjaw.lumagallery.data.MediaItem
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.ui.ViewerSession
+import com.ujjaw.lumagallery.ui.components.BiometricGate
+import com.ujjaw.lumagallery.ui.components.requireUnlock
 import com.ujjaw.lumagallery.util.dayLabel
 import com.ujjaw.lumagallery.util.formatSize
 
@@ -50,6 +55,41 @@ import com.ujjaw.lumagallery.util.formatSize
 fun TrashScreen(nav: NavHostController) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { MediaLib.refresh(context) }
+
+    // Trash is private: every entry point asks for the screen lock first.
+    var unlocked by remember { mutableStateOf(BiometricGate.unlocked) }
+    LaunchedEffect(Unit) {
+        if (!unlocked) requireUnlock(context, "Verify to open Trash") { unlocked = true }
+    }
+    if (!unlocked) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(Icons.Filled.Lock, contentDescription = null, tint = Color.White)
+            Text(
+                "Trash is locked",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            Text(
+                "Verify your screen lock to see deleted items.",
+                color = Color(0xFF8A8FA3),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            TextButton(onClick = {
+                requireUnlock(context, "Verify to open Trash") { unlocked = true }
+            }) { Text("Unlock") }
+        }
+        return
+    }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         MediaLib.refresh(context)

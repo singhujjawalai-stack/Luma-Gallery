@@ -1,11 +1,8 @@
 package com.ujjaw.lumagallery.ui.screens
 
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,17 +39,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.SettingsStore
 import com.ujjaw.lumagallery.data.db.AppDb
+import com.ujjaw.lumagallery.ui.components.requireUnlock
 import kotlinx.coroutines.launch
-
-/** Once unlocked with biometrics, stays unlocked for the current app session. */
-object BiometricGate {
-    var unlocked = false
-}
 
 @Composable
 fun SettingsScreen(nav: NavHostController) {
@@ -107,60 +99,6 @@ fun SettingsScreen(nav: NavHostController) {
     }
 
     val unnamed = persons.count { !com.ujjaw.lumagallery.ui.components.isNamedPerson(it.name) }
-
-    fun gate(onPass: () -> Unit) {
-        if (BiometricGate.unlocked) {
-            onPass()
-            return
-        }
-        val activity = context as? androidx.fragment.app.FragmentActivity
-        if (activity == null) {
-            onPass()
-            return
-        }
-        val manager = BiometricManager.from(context)
-        val supported = if (Build.VERSION.SDK_INT >= 30) {
-            manager.canAuthenticate(
-                BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            manager.canAuthenticate()
-        }
-        if (supported != BiometricManager.BIOMETRIC_SUCCESS) {
-            // No biometrics/lock set — don't lock the user out of their own data
-            BiometricGate.unlocked = true
-            onPass()
-            return
-        }
-        val info = if (Build.VERSION.SDK_INT >= 30) {
-            BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock private area")
-                .setSubtitle("Verify to view trash and hidden items")
-                .setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                )
-                .build()
-        } else {
-            @Suppress("DEPRECATION")
-            BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock private area")
-                .setSubtitle("Verify to view trash and hidden items")
-                .setDeviceCredentialAllowed(true)
-                .build()
-        }
-        val prompt = BiometricPrompt(
-            activity,
-            ContextCompat.getMainExecutor(context),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    BiometricGate.unlocked = true
-                    onPass()
-                }
-            }
-        )
-        prompt.authenticate(info)
-    }
 
     Column(
         Modifier
@@ -238,13 +176,13 @@ fun SettingsScreen(nav: NavHostController) {
                     title = "Hidden folders & items",
                     subtitle = if (hidden.isEmpty() && hiddenItems.isEmpty()) "Nothing hidden"
                     else "${hidden.size} folders · ${hiddenItems.size} items — tap to manage"
-                ) { gate { nav.navigate("hidden") } }
+                ) { requireUnlock(context) { nav.navigate("hidden") } }
             }
             item {
                 NavRow(
                     title = "Trash",
                     subtitle = if (MediaLib.trashed.isEmpty()) "Trash is empty" else "${MediaLib.trashed.size} items in trash"
-                ) { gate { nav.navigate("trash") } }
+                ) { requireUnlock(context) { nav.navigate("trash") } }
             }
 
             item { SectionHeader("Names & faces") }
