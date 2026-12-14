@@ -371,11 +371,15 @@ private fun CropEditor(
                     modifier = Modifier
                         .fillMaxSize()
                         .onSizeChanged { canvasPx = it.width.toFloat() }
+                        // Move and scale on separate layers: the move then
+                        // always equals the finger movement, at any zoom.
+                        .graphicsLayer {
+                            translationX = offset.x
+                            translationY = offset.y
+                        }
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
                         }
                         .pointerInput(bmp) {
                             detectTransformGestures { _, pan, zoom, _ ->

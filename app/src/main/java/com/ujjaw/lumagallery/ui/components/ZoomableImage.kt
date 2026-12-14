@@ -146,13 +146,17 @@ fun ZoomableImage(
                     state.container = it
                     onState(state)
                 }
+                // Two layers on purpose: the outer one only moves the photo, so
+                // a drag always moves it exactly as far as the finger moves. The
+                // inner one scales it. With both on one layer, the movement can
+                // come out slower than the finger.
                 .graphicsLayer {
-                    // Read inside the layer block so a drag only redraws, it
-                    // does not recompose the pager or the action bars.
-                    scaleX = state.scale
-                    scaleY = state.scale
                     translationX = state.offset.x
                     translationY = state.offset.y
+                }
+                .graphicsLayer {
+                    scaleX = state.scale
+                    scaleY = state.scale
                 }
                 .pointerInput(uri) {
                     val tracker = VelocityTracker()
@@ -167,7 +171,11 @@ fun ZoomableImage(
                             val interactive = down.size > 1 || state.zoomed
                             if (interactive) {
                                 val zoom = event.calculateZoom()
-                                val pan = event.calculatePan()
+                                // Take the movement straight from the finger that
+                                // drives the drag, never an average, so one still
+                                // finger cannot slow the photo down.
+                                val pan = if (down.size > 1) event.calculatePan()
+                                else down.firstOrNull()?.positionChange() ?: Offset.Zero
                                 if (zoom != 1f || pan != Offset.Zero) {
                                     val next = (state.scale * zoom).coerceIn(1f, 8f)
                                     if (next <= 1f) {
@@ -178,12 +186,12 @@ fun ZoomableImage(
                                         state.offset += pan
                                         state.clampPan()
                                     }
-                                    event.changes.forEach { change ->
-                                        if (change.positionChange() != Offset.Zero) change.consume()
-                                    }
                                 }
                                 down.firstOrNull()?.let {
                                     tracker.addPosition(it.uptimeMillis, it.position)
+                                }
+                                event.changes.forEach { change ->
+                                    if (change.positionChange() != Offset.Zero) change.consume()
                                 }
                             }
                         }

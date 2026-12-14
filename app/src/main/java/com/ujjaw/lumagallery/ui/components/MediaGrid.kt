@@ -91,6 +91,7 @@ import com.ujjaw.lumagallery.data.db.UserAlbumItemEntity
 import com.ujjaw.lumagallery.util.applyWallpaper
 import com.ujjaw.lumagallery.util.dayLabel
 import com.ujjaw.lumagallery.util.formatDuration
+import com.ujjaw.lumagallery.work.FaceRescan
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -127,10 +128,8 @@ fun MediaGrid(
     bottomPad: Dp = 8.dp,
     showDates: Boolean = SettingsStore.showDateHeaders,
     onEdit: ((MediaItem) -> Unit)? = null,
-    /** Shown in the long-press sheet when [onRemoveFromGroup] is set. */
-    groupLabel: String? = null,
-    /** Removes one photo from the group the grid belongs to, e.g. People. */
-    onRemoveFromGroup: ((MediaItem) -> Unit)? = null
+    /** Extra rows in the long-press sheet, e.g. "Remove from Aayansh". */
+    extraActions: List<Pair<String, (MediaItem) -> Unit>> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -239,17 +238,31 @@ fun MediaGrid(
                         }
                     }) { Text("Hide from gallery", color = Color.White) }
 
-                    if (onRemoveFromGroup != null) {
+                    extraActions.forEach { (label, action) ->
                         TextButton(onClick = {
                             actionItem = null
-                            onRemoveFromGroup(item)
-                        }) {
-                            Text(
-                                if (groupLabel != null) "Remove from $groupLabel"
-                                else "Remove from this group",
-                                color = Color(0xFFFFB74D)
-                            )
-                        }
+                            action(item)
+                        }) { Text(label, color = Color(0xFFFFB74D)) }
+                    }
+
+                    // Looks at this one photo again, for a face that landed in
+                    // the wrong group or was removed by mistake.
+                    if (!item.isVideo) {
+                        TextButton(onClick = {
+                            actionItem = null
+                            scope.launch {
+                                Toast.makeText(
+                                    context, "Looking at the faces in this photo…", Toast.LENGTH_SHORT
+                                ).show()
+                                val found = FaceRescan.photo(context, item.uri)
+                                Toast.makeText(
+                                    context,
+                                    if (found <= 0) "No faces found in this photo"
+                                    else "Re-scanned $found face${if (found == 1) "" else "s"}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }) { Text("Re-scan faces in this photo", color = Color.White) }
                     }
 
                     TextButton(onClick = {

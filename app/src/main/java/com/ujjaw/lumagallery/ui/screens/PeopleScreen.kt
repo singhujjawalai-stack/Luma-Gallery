@@ -2,6 +2,7 @@ package com.ujjaw.lumagallery.ui.screens
 
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,11 +12,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -44,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import com.ujjaw.lumagallery.data.MediaItem
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.FaceEntity
@@ -82,9 +88,17 @@ import com.ujjaw.lumagallery.util.FaceCropStore
 import com.ujjaw.lumagallery.util.repFacesByPerson
 import com.ujjaw.lumagallery.work.IndexScheduler
 import com.ujjaw.lumagallery.work.Indexing
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val Muted = Color(0xFF8A8FA3)
+
+/** A just-removed photo, kept in memory so Undo can put it back. */
+private data class UndoRemoval(
+    val faces: List<FaceEntity>,
+    val person: PersonEntity,
+    val label: String
+)
 
 /**
  * People, built around faces instead of numbers.
@@ -787,33 +801,59 @@ fun PersonScreen(nav: NavHostController, id: Long) {
         faces.filter { MediaLib.find(it.mediaUri) != null }
     }
 
+    var undoRemoval by remember { mutableStateOf<UndoRemoval?>(null) }
+    var undoToken by remember { mutableIntStateOf(0) }
+
     /**
      * Takes one photo out of this group: every face of that photo inside this
      * group is dropped, so a photo that does not belong stops showing up. The
-     * photo stays in the gallery untouched.
+     * photo stays in the gallery untouched. A bar with Undo stays up for a few
+     * seconds so a wrong tap is easy to put back.
      */
-    fun removePhotoFromGroup(item: com.ujjaw.lumagallery.data.MediaItem) {
+    fun removePhotoFromGroup(item: MediaItem) {
         scope.launch {
             val target = MediaLib.norm(item.uri)
             val victims = AppDb.db.faceDao().forPersonOnce(person.id)
                 .filter { MediaLib.norm(it.mediaUri) == target }
+            if (victims.isEmpty()) return@launch
             victims.forEach {
                 AppDb.db.faceDao().deleteFace(it.id)
                 FaceCropStore.delete(context, it.id, it.l, it.t, it.r, it.b)
             }
             recount(person.id)
+            val token = undoToken + 1
+            undoToken = token
+            undoRemoval = UndoRemoval(
+                faces = victims,
+                person = person,
+                label = "Removed from ${personLabel(person.name)}"
+            )
+            delay(6000)
+            if (undoToken == token) undoRemoval = null
+        }
+    }
+
+    /** Puts the removed faces back exactly as they were. */
+    fun undoRemovalOf(state: UndoRemoval) {
+        undoRemoval = null
+        undoToken += 1
+        scope.launch {
+            val pid = if (AppDb.db.personDao().byId(state.person.id) != null) state.person.id
+            else AppDb.db.personDao().insert(
+                state.person.copy(id = 0, count = 0, coverUri = "")
+            )
+            AppDb.db.faceDao().insertAll(state.faces.map { it.copy(id = 0, personId = pid) })
+            recount(pid)
             android.widget.Toast.makeText(
                 context,
-                if (person.avatarSourceUri.isNotBlank() && MediaLib.norm(person.avatarSourceUri) == target) {
-                    "Removed from ${personLabel(person.name)} · cover reset"
-                } else {
-                    "Removed from ${personLabel(person.name)}"
-                },
+                "Photo is back in ${personLabel(state.person.name)}",
                 android.widget.Toast.LENGTH_SHORT
             ).show()
         }
     }
 
+
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -947,10 +987,35 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                 },
                 onEdit = { item -> nav.navigate("editor/${item.id}") },
                 modifier = Modifier.weight(1f),
-                groupLabel = personLabel(person.name),
-                onRemoveFromGroup = { item -> removePhotoFromGroup(item) }
+                extraActions = listOf<Pair<String, (MediaItem) -> Unit>>(
+                    "Remove from ${personLabel(person.name)}" to { removePhotoFromGroup(it) }
+                )
             )
         }
+    }
+
+    undoRemoval?.let { state ->
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF2C2C3A))
+                .padding(start = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                state.label,
+                color = Color.White,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            TextButton(onClick = { undoRemovalOf(state) }) {
+                Text("Undo", color = PeopleAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
     }
 
     // ---- Sheets / dialogs -------------------------------------------------
