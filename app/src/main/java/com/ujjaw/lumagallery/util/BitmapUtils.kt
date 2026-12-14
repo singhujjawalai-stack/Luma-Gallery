@@ -13,7 +13,6 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sqrt
 
 @Suppress("DEPRECATION")
@@ -101,21 +100,6 @@ fun decodeFileScaled(path: String, maxDim: Int): Bitmap? {
     } catch (e: Exception) {
         null
     }
-}
-
-/** Centre square crop of [src], scaled down to [side] px when larger. */
-fun centerSquareCrop(src: Bitmap, side: Int): Bitmap {
-    val m = min(src.width, src.height)
-    val x = (src.width - m) / 2
-    val y = (src.height - m) / 2
-    val cropped = if (x == 0 && y == 0 && m == src.width && m == src.height) src
-        else Bitmap.createBitmap(src, x, y, m, m)
-    if (cropped == src) return src
-    return if (m > side) {
-        val scaled = Bitmap.createScaledBitmap(cropped, side, side, true)
-        cropped.recycle()
-        scaled
-    } else cropped
 }
 
 /** 8x8 average hash of a bitmap (perceptual fingerprint). Returns 0 if unreadable. */

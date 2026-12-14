@@ -78,6 +78,7 @@ import com.ujjaw.lumagallery.ui.components.PersonAvatar
 import com.ujjaw.lumagallery.ui.components.PersonPickerSheet
 import com.ujjaw.lumagallery.ui.components.isNamedPerson
 import com.ujjaw.lumagallery.ui.components.personLabel
+import com.ujjaw.lumagallery.util.FaceCropStore
 import com.ujjaw.lumagallery.util.repFacesByPerson
 import com.ujjaw.lumagallery.work.IndexScheduler
 import com.ujjaw.lumagallery.work.Indexing
@@ -786,6 +787,33 @@ fun PersonScreen(nav: NavHostController, id: Long) {
         faces.filter { MediaLib.find(it.mediaUri) != null }
     }
 
+    /**
+     * Takes one photo out of this group: every face of that photo inside this
+     * group is dropped, so a photo that does not belong stops showing up. The
+     * photo stays in the gallery untouched.
+     */
+    fun removePhotoFromGroup(item: com.ujjaw.lumagallery.data.MediaItem) {
+        scope.launch {
+            val target = MediaLib.norm(item.uri)
+            val victims = AppDb.db.faceDao().forPersonOnce(person.id)
+                .filter { MediaLib.norm(it.mediaUri) == target }
+            victims.forEach {
+                AppDb.db.faceDao().deleteFace(it.id)
+                FaceCropStore.delete(context, it.id, it.l, it.t, it.r, it.b)
+            }
+            recount(person.id)
+            android.widget.Toast.makeText(
+                context,
+                if (person.avatarSourceUri.isNotBlank() && MediaLib.norm(person.avatarSourceUri) == target) {
+                    "Removed from ${personLabel(person.name)} · cover reset"
+                } else {
+                    "Removed from ${personLabel(person.name)}"
+                },
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -899,6 +927,12 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                     nav.navigate("memory")
                 }) { Text("Memories", color = PeopleAccent, fontSize = 13.sp) }
             }
+            Text(
+                "Long-press a photo to remove it from this group.",
+                color = Muted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+            )
         }
 
         if (media.isEmpty()) {
@@ -912,7 +946,9 @@ fun PersonScreen(nav: NavHostController, id: Long) {
                     nav.navigate("viewer/$idx")
                 },
                 onEdit = { item -> nav.navigate("editor/${item.id}") },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                groupLabel = personLabel(person.name),
+                onRemoveFromGroup = { item -> removePhotoFromGroup(item) }
             )
         }
     }

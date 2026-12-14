@@ -2,8 +2,10 @@ package com.ujjaw.lumagallery.ui.components
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,7 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -320,6 +323,12 @@ private fun CropEditor(
             modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
         )
         Text("Drag to move · pinch to zoom", color = SheetMuted, fontSize = 12.sp)
+        Text(
+            "The bright square is exactly what gets saved.",
+            color = SheetMuted,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center
+        )
         if (autoCrop) {
             Text(
                 "Editing this group's automatic face crop",
@@ -338,7 +347,8 @@ private fun CropEditor(
                 .fillMaxWidth()
                 .padding(top = 12.dp)
                 .aspectRatio(1f)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.dp, Color(0xFF3A3A48), RoundedCornerShape(14.dp))
                 .background(Color(0xFF23232E)),
             contentAlignment = Alignment.Center
         ) {
@@ -376,6 +386,33 @@ private fun CropEditor(
                             }
                         }
                 )
+                // The photo is shown whole (Fit), so at rest it is wider or
+                // taller than the square frame. Dim everything outside the crop
+                // and outline the crop, so the preview is exactly the saved
+                // square — not a guess.
+                Canvas(Modifier.fillMaxSize()) {
+                    val c = canvasPx
+                    if (c <= 0f) return@Canvas
+                    val w = bmp.width.toFloat()
+                    val h = bmp.height.toFloat()
+                    val eff = (c / max(w, h) * scale).coerceAtLeast(0.0001f)
+                    val cropPx = (min(min(w, h), c / eff) * eff).coerceIn(1f, c)
+                    val cx = (c / 2f + offset.x).coerceIn(cropPx / 2f, c - cropPx / 2f)
+                    val cy = (c / 2f + offset.y).coerceIn(cropPx / 2f, c - cropPx / 2f)
+                    val left = cx - cropPx / 2f
+                    val top = cy - cropPx / 2f
+                    val dim = Color.Black.copy(alpha = 0.6f)
+                    drawRect(dim, Offset.Zero, Size(c, top))
+                    drawRect(dim, Offset(0f, top + cropPx), Size(c, c - top - cropPx))
+                    drawRect(dim, Offset(0f, top), Size(left, cropPx))
+                    drawRect(dim, Offset(left + cropPx, top), Size(c - left - cropPx, cropPx))
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.9f),
+                        topLeft = Offset(left, top),
+                        size = Size(cropPx, cropPx),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
             }
         }
 

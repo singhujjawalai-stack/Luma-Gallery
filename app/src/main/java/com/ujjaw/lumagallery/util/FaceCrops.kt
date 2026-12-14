@@ -74,4 +74,24 @@ object FaceCropStore {
             // Best effort only: names are box-hashed, so leftovers stay unused.
         }
     }
+
+    /** Deletes the saved crop of one face, after that face left a group. */
+    fun delete(context: Context, faceId: Long, l: Float, t: Float, r: Float, b: Float) {
+        runCatching { fileFor(context, faceId, l, t, r, b)?.delete() }
+    }
+
+    /**
+     * Deletes saved crops that no longer belong to any face row — the faces were
+     * removed, merged or moved to a new box by a re-scan. [keep] holds the file
+     * names of the faces that still exist.
+     */
+    fun prune(context: Context, keep: Set<String>) {
+        try {
+            dirOf(context).listFiles()?.forEach { f ->
+                if (f.name !in keep) runCatching { f.delete() }
+            }
+        } catch (e: Exception) {
+            // Best effort only: a leftover file is never shown, it just uses space.
+        }
+    }
 }

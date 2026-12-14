@@ -126,7 +126,11 @@ fun MediaGrid(
     modifier: Modifier = Modifier,
     bottomPad: Dp = 8.dp,
     showDates: Boolean = SettingsStore.showDateHeaders,
-    onEdit: ((MediaItem) -> Unit)? = null
+    onEdit: ((MediaItem) -> Unit)? = null,
+    /** Shown in the long-press sheet when [onRemoveFromGroup] is set. */
+    groupLabel: String? = null,
+    /** Removes one photo from the group the grid belongs to, e.g. People. */
+    onRemoveFromGroup: ((MediaItem) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -234,6 +238,19 @@ fun MediaGrid(
                             Toast.makeText(context, "Hidden from gallery", Toast.LENGTH_SHORT).show()
                         }
                     }) { Text("Hide from gallery", color = Color.White) }
+
+                    if (onRemoveFromGroup != null) {
+                        TextButton(onClick = {
+                            actionItem = null
+                            onRemoveFromGroup(item)
+                        }) {
+                            Text(
+                                if (groupLabel != null) "Remove from $groupLabel"
+                                else "Remove from this group",
+                                color = Color(0xFFFFB74D)
+                            )
+                        }
+                    }
 
                     TextButton(onClick = {
                         actionItem = null

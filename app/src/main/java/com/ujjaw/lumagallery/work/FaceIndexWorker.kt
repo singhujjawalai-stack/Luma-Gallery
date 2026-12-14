@@ -14,6 +14,7 @@ import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.FaceEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
 import com.ujjaw.lumagallery.data.db.ScannedEntity
+import com.ujjaw.lumagallery.util.FaceCropStore
 import com.ujjaw.lumagallery.util.FaceEmbedder
 import com.ujjaw.lumagallery.util.decodeScaled
 import com.ujjaw.lumagallery.util.normalize
@@ -384,6 +385,21 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
         }
 
         refreshPeople(db)
+        pruneFaceCrops(db)
+    }
+
+    /**
+     * Drops saved face-crop files whose face row no longer exists (removed,
+     * merged, or re-detected in a new box). They are never shown again, so they
+     * only take space in the app's private folder.
+     */
+    private suspend fun pruneFaceCrops(db: AppDatabase) {
+        runCatching {
+            val keep = db.faceDao().allOnce()
+                .mapNotNull { FaceCropStore.fileName(it.id, it.l, it.t, it.r, it.b) }
+                .toSet()
+            FaceCropStore.prune(applicationContext, keep)
+        }
     }
 
     /** Centroid of each named person's faces, for conservative auto-assignment. */
