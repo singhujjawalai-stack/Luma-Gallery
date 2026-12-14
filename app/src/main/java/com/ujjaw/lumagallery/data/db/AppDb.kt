@@ -281,6 +281,10 @@ interface FaceDao {
     @Query("SELECT * FROM faces")
     suspend fun allOnce(): List<FaceEntity>
 
+    /** A few faces by id, without the cost of reading the whole table. */
+    @Query("SELECT * FROM faces WHERE id IN (:ids)")
+    suspend fun byIds(ids: List<Long>): List<FaceEntity>
+
     @Query("SELECT * FROM faces")
     fun allFlow(): Flow<List<FaceEntity>>
 

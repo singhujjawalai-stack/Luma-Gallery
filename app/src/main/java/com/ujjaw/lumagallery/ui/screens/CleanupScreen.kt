@@ -63,7 +63,9 @@ fun CleanupScreen(nav: NavHostController) {
         scanning = true
         total = MediaLib.items.count { !it.isVideo }
         val found = withContext(Dispatchers.Default) {
-            BlurDetect.find(context, MediaLib.items)
+            // Report progress so the header counts up; a first scan of a big
+            // library takes a while and a frozen "0" looks like a hang.
+            BlurDetect.find(context, MediaLib.items) { d, _ -> done = d }
         }
         blurry = found
         done = total

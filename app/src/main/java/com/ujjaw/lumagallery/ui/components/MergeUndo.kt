@@ -69,8 +69,11 @@ object MergeUndo {
         val snap = snapshot ?: return false
         snapshot = null
         token += 1
-        val live = db.faceDao().allOnce().associateBy { it.id }
-        val stillThere = snap.faceIds.mapNotNull { live[it] }.filter { it.personId == snap.targetId }
+        // Find the faces by id only, never by the group they sit in now: a
+        // background regroup can rebuild the merged group in these 8 seconds,
+        // and the faces then belong to a new group. Loading only these rows
+        // also keeps the big embedding column off the whole table.
+        val stillThere = db.faceDao().byIds(snap.faceIds)
         if (stillThere.isEmpty()) return false
         val newId = db.personDao().insert(
             snap.source.copy(id = 0, count = 0, coverUri = stillThere.first().mediaUri)
