@@ -371,16 +371,9 @@ private fun CropEditor(
                     modifier = Modifier
                         .fillMaxSize()
                         .onSizeChanged { canvasPx = it.width.toFloat() }
-                        // Move and scale on separate layers: the move then
-                        // always equals the finger movement, at any zoom.
-                        .graphicsLayer {
-                            translationX = offset.x
-                            translationY = offset.y
-                        }
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
+                        // The gesture handler sits OUTSIDE the layers: inside a
+                        // scaled layer the touch movement arrives divided by the
+                        // zoom, so the frame would crawl behind the finger.
                         .pointerInput(bmp) {
                             detectTransformGestures { _, pan, zoom, _ ->
                                 val next = (scale * zoom).coerceIn(1f, 5f)
@@ -388,6 +381,15 @@ private fun CropEditor(
                                 scale = next
                                 clampPan(bmp.width.toFloat(), bmp.height.toFloat(), canvasPx)
                             }
+                        }
+                        // The photo moves on its own layer, apart from the zoom.
+                        .graphicsLayer {
+                            translationX = offset.x
+                            translationY = offset.y
+                        }
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
                         }
                 )
                 // The photo is shown whole (Fit), so at rest it is wider or

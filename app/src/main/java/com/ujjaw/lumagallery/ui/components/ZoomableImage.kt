@@ -146,18 +146,10 @@ fun ZoomableImage(
                     state.container = it
                     onState(state)
                 }
-                // Two layers on purpose: the outer one only moves the photo, so
-                // a drag always moves it exactly as far as the finger moves. The
-                // inner one scales it. With both on one layer, the movement can
-                // come out slower than the finger.
-                .graphicsLayer {
-                    translationX = state.offset.x
-                    translationY = state.offset.y
-                }
-                .graphicsLayer {
-                    scaleX = state.scale
-                    scaleY = state.scale
-                }
+                // The touch handlers must sit OUTSIDE the layers below. Inside a
+                // scaled layer the touch positions arrive divided by the zoom,
+                // so a 250 px drag would move the photo only 100 px at 2.5x —
+                // that is the slow, lagging drag.
                 .pointerInput(uri) {
                     val tracker = VelocityTracker()
                     awaitEachGesture {
@@ -217,6 +209,16 @@ fun ZoomableImage(
                             }
                         }
                     )
+                }
+                // The photo moves on its own layer, apart from the zoom, so a
+                // drag always moves it exactly as far as the finger moves.
+                .graphicsLayer {
+                    translationX = state.offset.x
+                    translationY = state.offset.y
+                }
+                .graphicsLayer {
+                    scaleX = state.scale
+                    scaleY = state.scale
                 }
         )
     }
