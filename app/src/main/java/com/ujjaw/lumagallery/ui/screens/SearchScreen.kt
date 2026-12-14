@@ -41,6 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.ujjaw.lumagallery.data.MediaLib
+import com.ujjaw.lumagallery.data.SettingsStore
 import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.data.db.ContentEntity
 import com.ujjaw.lumagallery.ui.ViewerSession
@@ -81,6 +85,17 @@ fun SearchScreen(nav: NavHostController) {
     var mode by rememberSaveable { mutableIntStateOf(0) } // 0 = names, 1 = content, 2 = people
     var dateFilter by rememberSaveable { mutableStateOf(DateFilter.ANY) }
     var personId by rememberSaveable { mutableStateOf(-1L) }
+    // Empty = every folder. A folder name narrows any of the three tabs.
+    var folder by rememberSaveable { mutableStateOf("") }
+
+    val folders = remember(MediaLib.items) {
+        MediaLib.items.groupBy { it.bucketName }
+            .entries.sortedByDescending { it.value.size }
+            .take(10)
+            .map { it.key }
+    }
+    fun inFolder(m: com.ujjaw.lumagallery.data.MediaItem): Boolean =
+        folder.isEmpty() || m.bucketName.equals(folder, ignoreCase = true)
 
     val contentRows by AppDb.db.contentDao().all().collectAsState(initial = emptyList())
     val persons by AppDb.db.personDao().all().collectAsState(initial = emptyList())
@@ -115,21 +130,21 @@ fun SearchScreen(nav: NavHostController) {
     }
     fun inRange(ms: Long): Boolean = ms >= cutoff
 
-    val nameResults = remember(query, MediaLib.items, cutoff) {
+    val nameResults = remember(query, MediaLib.items, cutoff, folder) {
         val q = query.trim()
         MediaLib.items
-            .filter { inRange(it.dateTaken) }
+            .filter { inRange(it.dateTaken) && inFolder(it) }
             .filter { m ->
                 q.isEmpty() || m.name.contains(q, ignoreCase = true) || m.bucketName.contains(q, ignoreCase = true)
             }
     }
 
-    val contentResults = remember(query, contentRows, MediaLib.items, cutoff) {
+    val contentResults = remember(query, contentRows, MediaLib.items, cutoff, folder) {
         if (query.isBlank()) emptyList()
         else contentRows
             .filter { contentMatch(it, query) }
             .mapNotNull { MediaLib.find(it.mediaUri) }
-            .filter { inRange(it.dateTaken) }
+            .filter { inRange(it.dateTaken) && inFolder(it) }
             .distinctBy { it.uri }
     }
 
@@ -148,10 +163,10 @@ fun SearchScreen(nav: NavHostController) {
             .map { MediaLib.norm(it.mediaUri) }
             .toSet()
     }
-    val peopleResults = remember(personUris, MediaLib.items, cutoff) {
+    val peopleResults = remember(personUris, MediaLib.items, cutoff, folder) {
         if (personUris.isEmpty()) emptyList()
         else MediaLib.items
-            .filter { MediaLib.norm(it.uri) in personUris && inRange(it.dateTaken) }
+            .filter { MediaLib.norm(it.uri) in personUris && inRange(it.dateTaken) && inFolder(it) }
             .distinctBy { it.uri }
     }
 
@@ -188,6 +203,10 @@ fun SearchScreen(nav: NavHostController) {
                 )
             },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = { if (query.isNotBlank()) SettingsStore.rememberSearch(query) }
+            ),
             shape = RoundedCornerShape(14.dp),
             trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -250,6 +269,58 @@ fun SearchScreen(nav: NavHostController) {
                         .clickable { dateFilter = filter }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
+            }
+        }
+
+        // Folder chips: narrow every tab to one folder, e.g. WhatsApp or Camera.
+        if (folders.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(listOf("") + folders) { name ->
+                    val sel = if (name.isEmpty()) folder.isEmpty() else name == folder
+                    Text(
+                        name.ifEmpty { "All folders" },
+                        color = if (sel) Color.Black else Color.White,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (sel) Color(0xFF82B1FF) else Color(0xFF1B1B24))
+                            .clickable { folder = name }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        // Words you searched before, kept on this phone only.
+        if (query.isBlank() && SettingsStore.recentSearches.isNotEmpty()) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Recent searches", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        "Clear",
+                        color = Color(0xFF82B1FF),
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable { SettingsStore.clearRecentSearches() }
+                    )
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    items(SettingsStore.recentSearches) { word ->
+                        Text(
+                            word,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF1B1B24))
+                                .clickable { query = word }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -376,6 +447,7 @@ fun SearchScreen(nav: NavHostController) {
             MediaGrid(
                 items = results,
                 onOpen = { idx ->
+                    if (query.isNotBlank()) SettingsStore.rememberSearch(query)
                     ViewerSession.items.clear()
                     ViewerSession.items.addAll(results)
                     nav.navigate("viewer/$idx")

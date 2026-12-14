@@ -8,6 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,8 +33,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,8 +49,12 @@ import androidx.navigation.NavHostController
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.data.SettingsStore
 import com.ujjaw.lumagallery.data.db.AppDb
+import com.ujjaw.lumagallery.ui.components.isNamedPerson
+import com.ujjaw.lumagallery.ui.components.personLabel
 import com.ujjaw.lumagallery.ui.components.requireUnlock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(nav: NavHostController) {
@@ -64,11 +74,14 @@ fun SettingsScreen(nav: NavHostController) {
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val written = runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        com.ujjaw.lumagallery.util.PeopleBackup.export(AppDb.db, context, out)
-                    } ?: 0
-                }.getOrDefault(0)
+                // Writing the file reads the photo list, so keep it off the UI thread.
+                val written = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            com.ujjaw.lumagallery.util.PeopleBackup.export(AppDb.db, context, out)
+                        } ?: 0
+                    }.getOrDefault(0)
+                }
                 Toast.makeText(
                     context,
                     if (written > 0) "Backed up $written people" else "No named people to back up",
@@ -83,22 +96,82 @@ fun SettingsScreen(nav: NavHostController) {
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val result = runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        com.ujjaw.lumagallery.util.PeopleBackup.import(AppDb.db, context, input)
-                    }
-                }.getOrNull()
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            com.ujjaw.lumagallery.util.PeopleBackup.import(AppDb.db, context, input)
+                        }
+                    }.getOrNull()
+                }
+                val extra = if (result != null && result.extras > 0) " · ${result.extras} items" else ""
                 Toast.makeText(
                     context,
-                    if (result == null) "That file is not a Luma names backup"
-                    else "Restored ${result.matched} names" + if (result.avatars > 0) " · ${result.avatars} covers" else "",
+                    if (result == null) "That file is not a Luma backup"
+                    else "Restored ${result.matched} names" +
+                        if (result.avatars > 0) " · ${result.avatars} covers" else "" + extra,
                     Toast.LENGTH_LONG
                 ).show()
             }
         }
     }
 
-    val unnamed = persons.count { !com.ujjaw.lumagallery.ui.components.isNamedPerson(it.name) }
+    val unnamed = persons.count { !isNamedPerson(it.name) }
+    val namedPeople = remember(persons) {
+        persons.filter { isNamedPerson(it.name) }
+            .sortedBy { personLabel(it.name).lowercase() }
+    }
+    var widgetPick by remember { mutableStateOf(false) }
+
+    if (widgetPick) {
+        AlertDialog(
+            onDismissRequest = { widgetPick = false },
+            containerColor = Color(0xFF16161E),
+            title = { Text("Widget person", color = Color.White) },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        "The home-screen person widget shows this person's photo. Tap the widget to open their photos.",
+                        color = Color.Gray,
+                        fontSize = 12.sp
+                    )
+                    TextButton(onClick = {
+                        SettingsStore.updateWidgetPerson(-1L)
+                        widgetPick = false
+                    }) {
+                        Text(
+                            if (SettingsStore.widgetPersonId < 0) "✓ Your biggest named group"
+                            else "Your biggest named group",
+                            color = Color.White
+                        )
+                    }
+                    namedPeople.forEach { p ->
+                        TextButton(onClick = {
+                            SettingsStore.updateWidgetPerson(p.id)
+                            widgetPick = false
+                            com.ujjaw.lumagallery.widget.PersonWidgetProvider.refresh(context)
+                        }) {
+                            Text(
+                                (if (p.id == SettingsStore.widgetPersonId) "✓ " else "") + personLabel(p.name),
+                                color = Color.White
+                            )
+                        }
+                    }
+                    if (namedPeople.isEmpty()) {
+                        Text(
+                            "Name someone in People first, then pick them here.",
+                            color = Color.Gray,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {}
+        )
+    }
 
     Column(
         Modifier
@@ -187,6 +260,21 @@ fun SettingsScreen(nav: NavHostController) {
 
             item { SectionHeader("Privacy") }
             item {
+                ToggleRow(
+                    title = "Lock the app",
+                    subtitle = "Ask for your phone lock each time Luma comes back",
+                    checked = SettingsStore.appLock
+                ) { on ->
+                    if (on) {
+                        requireUnlock(context, subtitle = "Confirm it is you") {
+                            SettingsStore.updateAppLock(true)
+                        }
+                    } else {
+                        SettingsStore.updateAppLock(false)
+                    }
+                }
+            }
+            item {
                 NavRow(
                     title = "Hidden folders & items",
                     subtitle = if (hidden.isEmpty() && hiddenItems.isEmpty()) "Nothing hidden"
@@ -200,7 +288,25 @@ fun SettingsScreen(nav: NavHostController) {
                 ) { nav.navigate("trash") }
             }
 
+            item { SectionHeader("Photos & cleanup") }
+            item {
+                NavRow(
+                    title = "Photo cleanup",
+                    subtitle = "Blurry photos, large files and screenshots"
+                ) { nav.navigate("cleanup") }
+            }
+
             item { SectionHeader("Names & faces") }
+            item {
+                val picked = persons.firstOrNull { it.id == SettingsStore.widgetPersonId }
+                DataRow(
+                    title = "Widget person",
+                    subtitle = picked?.let { "Home widget shows ${personLabel(it.name)}" }
+                        ?: "Home widget shows your biggest named group",
+                    action = "Choose",
+                    onAction = { widgetPick = true }
+                )
+            }
             item {
                 NavRow(
                     title = "Name unnamed groups",
@@ -216,16 +322,16 @@ fun SettingsScreen(nav: NavHostController) {
             }
             item {
                 DataRow(
-                    title = "Back up names & covers",
-                    subtitle = "One local file — nothing uploaded",
+                    title = "Back up names, albums & locks",
+                    subtitle = "One local file — favorites, albums, hidden and locked folders too",
                     action = "Export",
                     onAction = { exportLauncher.launch("luma-people.json") }
                 )
             }
             item {
                 DataRow(
-                    title = "Restore names & covers",
-                    subtitle = "Match a backup to the groups on this phone",
+                    title = "Restore names, albums & locks",
+                    subtitle = "Match a backup to the photos on this phone",
                     action = "Import",
                     onAction = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
                 )
@@ -307,9 +413,29 @@ fun SettingsScreen(nav: NavHostController) {
             }
 
             item { SectionHeader("About") }
+            if (com.ujjaw.lumagallery.util.CrashLog.hasCrash(context)) {
+                item {
+                    DataRow(
+                        title = "Last crash log",
+                        subtitle = "Saved on this phone after an unexpected stop",
+                        action = "Share",
+                        onAction = {
+                            val text = com.ujjaw.lumagallery.util.CrashLog.read(context)
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_SUBJECT, "Luma Gallery crash log")
+                                putExtra(android.content.Intent.EXTRA_TEXT, text)
+                            }
+                            context.startActivity(
+                                android.content.Intent.createChooser(send, "Share crash log")
+                            )
+                        }
+                    )
+                }
+            }
             item {
                 Text(
-                    "Luma Gallery v1.0\nEverything runs on your phone — no cloud, no tracking, no internet needed.",
+                    "Luma Gallery v1.1\nEverything runs on your phone — no cloud, no tracking, no internet needed.",
                     color = Color.Gray,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,

@@ -13,8 +13,8 @@ android {
         applicationId = "com.ujjaw.lumagallery"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // ML Kit ships native engines for 4 ABIs (~111 MB). Your device is arm64;
         // bundling the others triples APK size for no benefit.
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -78,4 +78,5 @@ dependencies {
     // Runs the bundled MobileFaceNet face-embedding model (192-d identity vectors).
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }

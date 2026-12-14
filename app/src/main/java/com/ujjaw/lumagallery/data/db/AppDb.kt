@@ -141,7 +141,9 @@ data class MediaHashEntity(
  */
 @Entity(tableName = "scanned_media")
 data class ScannedEntity(
-    @PrimaryKey val uri: String
+    @PrimaryKey val uri: String,
+    /** DATE_MODIFIED of the file when it was scanned. 0 for rows from older versions. */
+    @ColumnInfo(defaultValue = "0") val modifiedAt: Long = 0
 )
 
 @Dao
@@ -407,7 +409,7 @@ interface MediaHashDao {
         UserAlbumEntity::class, UserAlbumItemEntity::class, MergeDismissedEntity::class,
         MediaHashEntity::class, LockedFolderEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -490,6 +492,12 @@ object AppDb {
         }
     }
 
+    private val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `scanned_media` ADD COLUMN `modifiedAt` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     private val MIGRATION_7_8 = object : Migration(7, 8) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `faces` ADD COLUMN `quality` REAL NOT NULL DEFAULT 0")
@@ -521,7 +529,8 @@ object AppDb {
             db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "luma.db")
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+                    MIGRATION_10_11
                 )
                 .fallbackToDestructiveMigration()
                 .build()

@@ -3,9 +3,16 @@ package com.ujjaw.lumagallery.util
 import android.content.Context
 import android.util.Base64
 import com.ujjaw.lumagallery.data.MediaLib
+import com.ujjaw.lumagallery.data.MediaItem
 import com.ujjaw.lumagallery.data.db.AppDatabase
 import com.ujjaw.lumagallery.data.db.FaceEntity
+import com.ujjaw.lumagallery.data.db.FavoriteEntity
+import com.ujjaw.lumagallery.data.db.HiddenFolderEntity
+import com.ujjaw.lumagallery.data.db.HiddenItemEntity
+import com.ujjaw.lumagallery.data.db.LockedFolderEntity
 import com.ujjaw.lumagallery.data.db.PersonEntity
+import com.ujjaw.lumagallery.data.db.UserAlbumEntity
+import com.ujjaw.lumagallery.data.db.UserAlbumItemEntity
 import com.ujjaw.lumagallery.ui.components.isNamedPerson
 import com.ujjaw.lumagallery.ui.components.personLabel
 import org.json.JSONArray
@@ -73,18 +80,29 @@ suspend fun refreshPersonRow(db: AppDatabase, personId: Long) {
 }
 
 /**
- * Local backup of everything the user taught the app about people: names and
- * one identity vector per named group. Restoring matches those vectors against
- * freshly clustered groups, so it survives a reinstall without ever uploading
- * a face. Avatars travel as JPEG bytes inside the same file.
+ * Local backup of everything the user taught the app: names and one identity
+ * vector per named group, plus favorites, hidden folders, album locks and
+ * custom albums. Restoring matches those vectors against freshly clustered
+ * groups, so it survives a reinstall without ever uploading a face. Avatars
+ * travel as JPEG bytes inside the same file. Everything else is stored as a
+ * photo key (file name + size), so it still matches after the phone renumbers
+ * its media.
  */
 object PeopleBackup {
     private const val MAGIC = "luma-people"
     private const val MATCH_THRESHOLD = 0.45f
 
-    data class RestoreResult(val matched: Int, val avatars: Int)
+    data class RestoreResult(
+        val matched: Int,
+        val avatars: Int,
+        val extras: Int = 0
+    )
+
+    /** File name + size: survives a new device and new MediaStore ids. */
+    private fun photoKey(m: MediaItem): String = "${m.name}|${m.size}"
 
     suspend fun export(db: AppDatabase, context: Context, out: OutputStream): Int {
+        runCatching { MediaLib.loadSync(context) }
         val persons = db.personDao().allOnce().filter { isNamedPerson(it.name) }
         val byPerson = db.faceDao().allOnce().groupBy { it.personId }
         val people = JSONArray()
@@ -102,9 +120,45 @@ object PeopleBackup {
         }
         val root = JSONObject()
         root.put("magic", MAGIC)
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("people", people)
+
+        // Favorites, hidden and locked folders, and albums, so a new phone keeps
+        // the whole setup rather than only the names.
+        val keyOf = HashMap<String, String>()
+        MediaLib.items.forEach { m -> keyOf[MediaLib.norm(m.uri)] = photoKey(m) }
+        fun key(uri: String): String? = keyOf[MediaLib.norm(uri)]
+
+        root.put(
+            "favorites",
+            JSONArray(db.favoriteDao().allOnce().mapNotNull { key(it.uri) }.distinct())
+        )
+        root.put(
+            "hiddenItems",
+            JSONArray(db.hiddenItemDao().allOnce().mapNotNull { key(it.uri) }.distinct())
+        )
+        root.put("hiddenFolders", JSONArray(db.hiddenDao().allOnce().map { it.name }))
+        root.put("lockedFolders", JSONArray(db.lockedFolderDao().allOnce().map { it.name }))
+        val albumItems = db.userAlbumDao().allItemsOnce().groupBy { it.albumId }
+        val albums = JSONArray()
+        db.userAlbumDao().allOnce().forEach { album ->
+            albums.put(
+                JSONObject().apply {
+                    put("name", album.name)
+                    put("locked", album.locked)
+                    put(
+                        "photos",
+                        JSONArray(
+                            albumItems[album.id].orEmpty()
+                                .mapNotNull { key(it.uri) }.distinct()
+                        )
+                    )
+                }
+            )
+        }
+        root.put("albums", albums)
+
         out.write(root.toString().toByteArray(Charsets.UTF_8))
         out.flush()
         return people.length()
@@ -161,7 +215,76 @@ object PeopleBackup {
                 }
             }
         }
-        return RestoreResult(matched, avatars)
+        val extras = restoreExtras(db, context, root)
+        return RestoreResult(matched, avatars, extras)
+    }
+
+    /** Favorites, hidden items, locked folders and albums from the same file. */
+    private suspend fun restoreExtras(
+        db: AppDatabase,
+        context: Context,
+        root: JSONObject
+    ): Int {
+        runCatching { MediaLib.loadSync(context) }
+        val byKey = MediaLib.items.associateBy { photoKey(it) }
+        fun uriOf(key: String): String? = byKey[key]?.uri
+        var count = 0
+
+        root.optJSONArray("favorites")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val uri = uriOf(arr.optString(i)) ?: continue
+                db.favoriteDao().add(FavoriteEntity(MediaLib.norm(uri)))
+                count++
+            }
+        }
+        root.optJSONArray("hiddenItems")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val uri = uriOf(arr.optString(i)) ?: continue
+                db.hiddenItemDao().hide(HiddenItemEntity(uri))
+                count++
+            }
+        }
+        // Folder ids differ per device, so folders are matched by name.
+        fun bucketOf(name: String): Pair<Long, String>? =
+            MediaLib.items.firstOrNull { it.bucketName.equals(name, ignoreCase = true) }
+                ?.let { it.bucketId to it.bucketName }
+        root.optJSONArray("hiddenFolders")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val found = bucketOf(arr.optString(i)) ?: continue
+                db.hiddenDao().hide(HiddenFolderEntity(found.first, found.second))
+                count++
+            }
+        }
+        root.optJSONArray("lockedFolders")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val found = bucketOf(arr.optString(i)) ?: continue
+                db.lockedFolderDao().lock(LockedFolderEntity(found.first, found.second))
+                count++
+            }
+        }
+        root.optJSONArray("albums")?.let { arr ->
+            val existing = db.userAlbumDao().allOnce().associateBy { it.name.lowercase() }
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name").trim()
+                if (name.isEmpty()) continue
+                val albumId = existing[name.lowercase()]?.id
+                    ?: db.userAlbumDao().insert(
+                        UserAlbumEntity(name = name, locked = obj.optBoolean("locked"))
+                    )
+                val photos = obj.optJSONArray("photos") ?: continue
+                val items = ArrayList<UserAlbumItemEntity>()
+                for (p in 0 until photos.length()) {
+                    val uri = uriOf(photos.optString(p)) ?: continue
+                    items += UserAlbumItemEntity(albumId, uri)
+                }
+                if (items.isNotEmpty()) {
+                    db.userAlbumDao().add(items)
+                    count += items.size
+                }
+            }
+        }
+        return count
     }
 
     private fun saveRestoredAvatar(context: Context, personId: Long, bytes: ByteArray): String? = try {

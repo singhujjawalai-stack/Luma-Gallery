@@ -124,11 +124,26 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
 
         // Photos with an identity vector are done; photos that still only have
         // legacy (vector-less) rows must be revisited so their faces get one.
-        val already = faces.filter { it.embedding != null }.map { MediaLib.norm(it.mediaUri) }.toSet() +
-            db.scannedDao().allOnce().map { MediaLib.norm(it.uri) }.toSet()
+        // The saved modification time makes the scan incremental in a second way:
+        // a photo that was edited or replaced is looked at again, while an
+        // untouched library costs no work at all.
+        val scannedStamps = db.scannedDao().allOnce()
+            .associate { MediaLib.norm(it.uri) to it.modifiedAt }
+        val facesDone = faces.filter { it.embedding != null }
+            .map { MediaLib.norm(it.mediaUri) }.toSet()
+        val already = scannedStamps.keys + facesDone
 
         val images = media
-            .filter { !it.isVideo && MediaLib.norm(it.uri) !in already }
+            .filter { !it.isVideo }
+            .filter { m ->
+                val key = MediaLib.norm(m.uri)
+                val stamp = scannedStamps[key]
+                when {
+                    stamp != null && stamp > 0L -> m.modifiedAt > 0L && m.modifiedAt != stamp
+                    stamp != null -> false
+                    else -> key !in facesDone
+                }
+            }
             .take(BATCH)
 
         android.util.Log.d(
@@ -183,7 +198,7 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 val px = if (com.ujjaw.lumagallery.data.SettingsStore.fastIndex) DECODE_PX else DECODE_PX * 2
                 val bmp = decodeScaled(ctx, Uri.parse(m.uri), px)
                 if (bmp == null) {
-                    scannedBatch += ScannedEntity(uri = m.uri)
+                    scannedBatch += ScannedEntity(uri = m.uri, modifiedAt = m.modifiedAt)
                     if (scannedBatch.size >= INSERT_EVERY) {
                         db.scannedDao().markAll(scannedBatch)
                         scannedBatch.clear()
@@ -239,7 +254,7 @@ class FaceIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
                         }
                         // Scanned marks are flushed with the face inserts below.
                     }
-                    scannedBatch += ScannedEntity(uri = m.uri)
+                    scannedBatch += ScannedEntity(uri = m.uri, modifiedAt = m.modifiedAt)
                     if (scannedBatch.size >= INSERT_EVERY) {
                         db.scannedDao().markAll(scannedBatch)
                         scannedBatch.clear()

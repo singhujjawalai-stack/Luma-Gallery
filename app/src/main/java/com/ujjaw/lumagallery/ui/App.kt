@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +58,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.ujjaw.lumagallery.data.MediaLib
+import com.ujjaw.lumagallery.data.SettingsStore
+import com.ujjaw.lumagallery.ui.components.BiometricGate
+import com.ujjaw.lumagallery.ui.components.MergeUndoHost
+import com.ujjaw.lumagallery.ui.components.requireUnlock
 import com.ujjaw.lumagallery.ui.screens.AlbumDetailScreen
+import com.ujjaw.lumagallery.ui.screens.CleanupScreen
 import com.ujjaw.lumagallery.ui.screens.AlbumsScreen
 import com.ujjaw.lumagallery.ui.screens.DuplicatesScreen
 import com.ujjaw.lumagallery.ui.screens.EditorScreen
@@ -95,12 +101,68 @@ fun hasMediaPermission(context: Context): Boolean {
 fun App() {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(hasMediaPermission(context)) }
-    if (granted) {
-        MainNav()
-    } else {
-        PermissionScreen { granted = hasMediaPermission(context) }
+
+    // "Lock the app" re-arms every time the app leaves the foreground, so a
+    // handed-over phone does not open on your photos.
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) BiometricGate.unlocked = false
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
+    when {
+        !granted -> PermissionScreen { granted = hasMediaPermission(context) }
+        SettingsStore.appLock && !BiometricGate.unlocked -> LockScreen(context)
+        else -> MainNav()
     }
 }
+
+@Composable
+private fun LockScreen(context: Context) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            Icons.Filled.Lock,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(64.dp)
+        )
+        Text(
+            "Luma Gallery is locked",
+            color = Color.White,
+            fontSize = 20.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 14.dp)
+        )
+        Text(
+            "Your photos stay on this phone. Unlock to open them.",
+            color = Color.Gray,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+        Button(
+            onClick = {
+                requireUnlock(
+                    context,
+                    subtitle = "Unlock Luma Gallery",
+                    force = true
+                ) { BiometricGate.unlocked = true }
+            },
+            modifier = Modifier.padding(top = 22.dp)
+        ) { Text("Unlock") }
+    }
+}
+
 
 @Composable
 private fun PermissionScreen(onResult: () -> Unit) {
@@ -214,6 +276,7 @@ private fun MainNav() {
                 UserAlbumScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
             }
             composable("duplicates") { DuplicatesScreen(nav) }
+            composable("cleanup") { CleanupScreen(nav) }
             composable("storage") { StorageScreen(nav) }
             composable("person/{id}") { e ->
                 PersonScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
@@ -231,6 +294,14 @@ private fun MainNav() {
                 TrimVideoScreen(nav, e.arguments?.getString("id")?.toLongOrNull() ?: -1L)
             }
         }
+
+        // Undo after a merge is offered on every screen, because the merge may
+        // happen in People, on one person's page, or in the naming queue.
+        MergeUndoHost(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (route in MAIN_ROUTES) 84.dp else 8.dp)
+        )
 
         if (route in MAIN_ROUTES) {
             NavigationBar(

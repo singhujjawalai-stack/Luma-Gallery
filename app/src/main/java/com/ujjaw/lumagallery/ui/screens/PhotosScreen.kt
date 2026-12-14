@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,6 +87,19 @@ fun PhotosScreen(nav: NavHostController) {
     var kind by remember { mutableIntStateOf(0) } // 0 = all, 1 = photos, 2 = videos, 3 = favorites
     var sortMenu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { RecentStore.load(context) }
+
+    // Android 14+ can grant access to a hand-picked set of photos only. Without a
+    // hint the rest of the library just looks missing.
+    val partialOnly = android.os.Build.VERSION.SDK_INT >= 34 &&
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            context, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.READ_MEDIA_IMAGES
+        ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+    val morePhotos = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { MediaLib.refresh(context) }
 
     val favs by AppDb.db.favoriteDao().all().collectAsState(initial = emptyList())
     val favSet = remember(favs) { favs.map { MediaLib.norm(it.uri) }.toSet() }
@@ -256,6 +270,39 @@ fun PhotosScreen(nav: NavHostController) {
                         .clickable { kind = v }
                         .padding(horizontal = 14.dp, vertical = 7.dp)
                 )
+            }
+        }
+
+        if (partialOnly) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF2A2118))
+                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Only some photos are allowed",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Android gave Luma access to the photos you picked. Allow all to see the rest.",
+                        color = Color(0xFFC9B899),
+                        fontSize = 11.sp
+                    )
+                }
+                TextButton(onClick = {
+                    val perms = buildList {
+                        add(android.Manifest.permission.READ_MEDIA_IMAGES)
+                        add(android.Manifest.permission.READ_MEDIA_VIDEO)
+                    }.toTypedArray()
+                    morePhotos.launch(perms)
+                }) { Text("Allow all", color = Color(0xFFFFB74D), fontSize = 12.sp) }
             }
         }
 

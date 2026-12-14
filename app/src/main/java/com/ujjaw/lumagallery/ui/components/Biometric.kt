@@ -10,7 +10,13 @@ import androidx.core.content.ContextCompat
 
 /** Once unlocked with biometrics, stays unlocked for the current app session. */
 object BiometricGate {
-    var unlocked = false
+    private val state = androidx.compose.runtime.mutableStateOf(false)
+
+    var unlocked: Boolean
+        get() = state.value
+        set(value) {
+            state.value = value
+        }
 }
 
 /** Compose often hands out a ContextWrapper, so walk up to the real Activity. */

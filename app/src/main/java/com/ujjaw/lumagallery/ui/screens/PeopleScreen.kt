@@ -198,10 +198,9 @@ fun PeopleScreen(nav: NavHostController) {
 
     fun mergeGroup(source: PersonEntity, target: PersonEntity) {
         scope.launch {
-            AppDb.db.faceDao().moveFaces(source.id, target.id)
-            AppDb.db.personDao().delete(source.id)
-            AvatarStore.delete(source.avatarPath)
-            refreshPerson(target.id)
+            // Move every face and keep an undo record; the avatar file is kept so
+            // Undo can bring the group back with its picture.
+            com.ujjaw.lumagallery.ui.components.MergeUndo.merge(AppDb.db, source.id, target.id)
         }
     }
 
@@ -1130,10 +1129,8 @@ fun PersonScreen(nav: NavHostController, id: Long) {
             onSelect = { target ->
                 merging = false
                 scope.launch {
-                    AppDb.db.faceDao().moveFaces(person.id, target.id)
-                    AppDb.db.personDao().delete(person.id)
-                    AvatarStore.delete(person.avatarPath)
-                    recount(target.id)
+                    com.ujjaw.lumagallery.ui.components.MergeUndo
+                        .merge(AppDb.db, person.id, target.id)
                     nav.popBackStack()
                 }
             },

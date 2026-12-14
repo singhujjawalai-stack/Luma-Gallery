@@ -180,10 +180,7 @@ fun MergeSuggestionsScreen(nav: NavHostController) {
     fun merge(pair: MergePair) {
         working = pair.a.id
         scope.launch {
-            AppDb.db.faceDao().moveFaces(pair.b.id, pair.a.id)
-            AppDb.db.personDao().delete(pair.b.id)
-            AvatarStore.delete(pair.b.avatarPath)
-            refreshPersonRow(AppDb.db, pair.a.id)
+            com.ujjaw.lumagallery.ui.components.MergeUndo.merge(AppDb.db, pair.b.id, pair.a.id)
             pairs = pairs.filterNot { it == pair }
             doneCount++
             working = null

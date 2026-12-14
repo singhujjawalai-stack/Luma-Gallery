@@ -20,7 +20,12 @@ import kotlin.math.roundToInt
 
 /** Shared drawing code for the small home-screen widgets. */
 internal object WidgetRender {
-    fun build(context: Context, item: MediaItem?, caption: String): RemoteViews {
+    /**
+     * @param route where a tap should land inside the app (e.g. "person/12").
+     * Without it the widget only opened the Photos tab, so a person widget
+     * showed someone's face but could not show that person's photos.
+     */
+    fun build(context: Context, item: MediaItem?, caption: String, route: String? = null): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_photo)
         if (item != null) {
             decodeScaled(context, Uri.parse(item.uri), 480)?.let { src ->
@@ -30,6 +35,8 @@ internal object WidgetRender {
         views.setTextViewText(R.id.widget_caption, caption)
         val open = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            action = Intent.ACTION_VIEW
+            if (!route.isNullOrBlank()) putExtra("shortcut_route", route)
         }
         val pending = PendingIntent.getActivity(
             context, 0, open,
@@ -84,19 +91,36 @@ class MemoryWidgetProvider : AppWidgetProvider() {
     }
 }
 
-/** Shows a photo of the largest named person, so their face stays one tap away. */
+/**
+ * Shows a photo of one person, so their photos stay one tap away.
+ *
+ * The person is the one picked in Settings ("Widget person"). With no pick it
+ * falls back to the named group with the most photos. The widget does not know
+ * which face is "you" — it only knows the groups you named.
+ */
 class PersonWidgetProvider : AppWidgetProvider() {
+    companion object {
+        /** Redraws every person widget, e.g. after the user picks a person. */
+        fun refresh(context: Context) {
+            val app = context.applicationContext
+            val manager = AppWidgetManager.getInstance(app)
+            val ids = manager.getAppWidgetIds(ComponentName(app, PersonWidgetProvider::class.java))
+            if (ids.isNotEmpty()) PersonWidgetProvider().onUpdate(app, manager, ids)
+        }
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val app = context.applicationContext
         Thread {
             runCatching {
                 AppDb.init(app)
                 MediaLib.refresh(app)
-                val person = kotlinx.coroutines.runBlocking {
+                val named = kotlinx.coroutines.runBlocking {
                     AppDb.db.personDao().allOnce()
-                        .filter { it.name.isNotBlank() && !it.name.matches(Regex("(?i)^Person [0-9]+$")) }
-                        .maxByOrNull { it.count }
+                        .filter { com.ujjaw.lumagallery.work.FaceIndexWorker.isNamed(it.name) }
                 }
+                val picked = named.firstOrNull { it.id == com.ujjaw.lumagallery.data.SettingsStore.widgetPersonId }
+                val person = picked ?: named.maxByOrNull { it.count }
                 val pick = person?.let { p ->
                     kotlinx.coroutines.runBlocking {
                         AppDb.db.faceDao().forPersonOnce(p.id)
@@ -106,7 +130,8 @@ class PersonWidgetProvider : AppWidgetProvider() {
                 }
                 val caption = person?.name?.takeIf { it.isNotBlank() }
                     ?: "Name people to see them here"
-                val views = WidgetRender.build(app, pick, caption)
+                val route = if (person != null) "person/${person.id}" else "people"
+                val views = WidgetRender.build(app, pick, caption, route)
                 manager.getAppWidgetIds(ComponentName(app, PersonWidgetProvider::class.java))
                     .forEach { manager.updateAppWidget(it, views) }
             }

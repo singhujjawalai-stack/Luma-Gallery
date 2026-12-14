@@ -130,10 +130,8 @@ fun NameReviewScreen(nav: NavHostController) {
             val target = AppDb.db.personDao().allOnce()
                 .firstOrNull { it.id != person.id && personLabel(it.name).equals(value, ignoreCase = true) }
             if (target != null) {
-                AppDb.db.faceDao().moveFaces(person.id, target.id)
-                AppDb.db.personDao().delete(person.id)
-                AppDb.db.personDao().recount(target.id)
-                AvatarStore.delete(person.avatarPath)
+                com.ujjaw.lumagallery.ui.components.MergeUndo
+                    .merge(AppDb.db, person.id, target.id)
             } else {
                 AppDb.db.personDao().rename(person.id, value)
             }

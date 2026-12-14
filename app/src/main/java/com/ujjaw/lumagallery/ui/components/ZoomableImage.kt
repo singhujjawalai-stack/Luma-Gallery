@@ -199,12 +199,19 @@ fun ZoomableImage(
                 .pointerInput(uri) {
                     detectTapGestures(
                         onTap = { onTap() },
-                        onDoubleTap = {
+                        onDoubleTap = { tap ->
                             glide[0]?.cancel()
                             if (state.zoomed) {
                                 state.reset()
                             } else {
                                 state.scale = 2.5f
+                                // Keep the spot you tapped under your finger instead
+                                // of always zooming into the centre.
+                                val centre = Offset(
+                                    state.container.width / 2f,
+                                    state.container.height / 2f
+                                )
+                                state.offset = (centre - tap) * (state.scale - 1f)
                                 state.clampPan()
                             }
                         }

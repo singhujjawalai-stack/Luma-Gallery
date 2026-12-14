@@ -3,6 +3,7 @@ package com.ujjaw.lumagallery.data
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -33,6 +34,15 @@ object SettingsStore {
     /** Hide the "On this day" and "Memories" rows on Photos. */
     var hideMemories by mutableStateOf(false)
         private set
+    /** Person shown by the home-screen person widget. -1 = the biggest named group. */
+    var widgetPersonId by mutableLongStateOf(-1L)
+        private set
+    /** Ask for the phone lock when the app comes back from the background. */
+    var appLock by mutableStateOf(false)
+        private set
+    /** Last searches, newest first, so a word can be found again without typing it. */
+    var recentSearches by mutableStateOf<List<String>>(emptyList())
+        private set
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("luma_settings", Context.MODE_PRIVATE)
@@ -45,6 +55,34 @@ object SettingsStore {
         trashReminder = prefs.getBoolean("trash_reminder", true)
         autoEmptyTrash = prefs.getBoolean("auto_empty_trash", false)
         hideMemories = prefs.getBoolean("hide_memories", false)
+        widgetPersonId = prefs.getLong("widget_person", -1L)
+        appLock = prefs.getBoolean("app_lock", false)
+        recentSearches = prefs.getString("recent_searches", "")
+            ?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+
+    fun updateWidgetPerson(id: Long) {
+        widgetPersonId = id
+        if (::prefs.isInitialized) prefs.edit().putLong("widget_person", id).apply()
+    }
+
+    fun updateAppLock(value: Boolean) {
+        appLock = value
+        if (::prefs.isInitialized) prefs.edit().putBoolean("app_lock", value).apply()
+    }
+
+    /** Adds a search word to the front of the list, newest first. */
+    fun rememberSearch(word: String) {
+        val clean = word.trim()
+        if (clean.length < 2) return
+        val next = (listOf(clean) + recentSearches.filterNot { it.equals(clean, true) }).take(8)
+        recentSearches = next
+        if (::prefs.isInitialized) prefs.edit().putString("recent_searches", next.joinToString("\n")).apply()
+    }
+
+    fun clearRecentSearches() {
+        recentSearches = emptyList()
+        if (::prefs.isInitialized) prefs.edit().remove("recent_searches").apply()
     }
 
     fun updateSlideshow(ms: Long) {

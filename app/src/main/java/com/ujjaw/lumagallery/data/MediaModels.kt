@@ -8,6 +8,8 @@ data class MediaItem(
     val bucketId: Long,
     val bucketName: String,
     val dateTaken: Long,
+    /** MediaStore DATE_MODIFIED. Lets a scan skip photos that did not change. */
+    val modifiedAt: Long,
     val size: Long,
     val durationMs: Long,
     val width: Int,

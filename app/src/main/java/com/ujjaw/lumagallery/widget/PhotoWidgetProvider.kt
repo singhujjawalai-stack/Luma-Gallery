@@ -12,6 +12,7 @@ import android.widget.RemoteViews
 import com.ujjaw.lumagallery.MainActivity
 import com.ujjaw.lumagallery.R
 import com.ujjaw.lumagallery.data.MediaLib
+import com.ujjaw.lumagallery.data.db.AppDb
 import com.ujjaw.lumagallery.util.decodeScaled
 import kotlin.math.roundToInt
 
@@ -40,7 +41,9 @@ class PhotoWidgetProvider : AppWidgetProvider() {
                 runCatching {
                     // The widget can run in a fresh process, so make sure the
                     // library list is populated before rendering.
+                    AppDb.init(app)
                     MediaLib.refresh(app)
+                    kotlinx.coroutines.runBlocking { MediaLib.loadSync(app) }
                     val manager = AppWidgetManager.getInstance(app)
                     val ids = manager.getAppWidgetIds(
                         ComponentName(app, PhotoWidgetProvider::class.java)
@@ -54,7 +57,22 @@ class PhotoWidgetProvider : AppWidgetProvider() {
 
         private fun buildViews(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_photo)
-            val items = MediaLib.items
+            // A home-screen widget shows on the lock screen and to anyone who
+            // picks up the phone, so photos from locked folders and hidden items
+            // never appear here.
+            val locked = runCatching {
+                kotlinx.coroutines.runBlocking {
+                    AppDb.db.lockedFolderDao().allOnce().map { it.bucketId }.toSet()
+                }
+            }.getOrDefault(emptySet())
+            val hidden = runCatching {
+                kotlinx.coroutines.runBlocking {
+                    AppDb.db.hiddenItemDao().allOnce().map { MediaLib.norm(it.uri) }.toSet()
+                }
+            }.getOrDefault(emptySet())
+            val items = MediaLib.items.filter {
+                it.bucketId !in locked && MediaLib.norm(it.uri) !in hidden
+            }
             val item = items.firstOrNull { !it.isVideo } ?: items.firstOrNull()
 
             if (item != null) {

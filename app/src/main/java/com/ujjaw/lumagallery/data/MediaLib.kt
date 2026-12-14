@@ -112,6 +112,7 @@ object MediaLib {
             MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
             MediaStore.MediaColumns.DATE_TAKEN,
             MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED,
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DURATION,
             MediaStore.MediaColumns.WIDTH,
@@ -149,6 +150,7 @@ object MediaLib {
                 val iBucketName = c.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
                 val iTaken = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN)
                 val iAdded = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+                val iMod = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
                 val iSize = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
                 val iDur = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
                 val iW = c.getColumnIndexOrThrow(MediaStore.MediaColumns.WIDTH)
@@ -180,6 +182,7 @@ object MediaLib {
                         bucketId = c.getLong(iBucket),
                         bucketName = c.getString(iBucketName) ?: "Other",
                         dateTaken = date,
+                        modifiedAt = if (iMod >= 0) c.getLong(iMod) * 1000 else 0L,
                         size = c.getLong(iSize),
                         durationMs = c.getLong(iDur),
                         width = c.getInt(iW),
