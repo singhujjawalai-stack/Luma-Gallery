@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -217,7 +219,7 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(bottom = 96.dp)
+                        .padding(bottom = 124.dp)
                 ) {
                     androidx.compose.runtime.key(m.uri) {
                         VideoPlayer(
@@ -245,40 +247,59 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
             }
         }
 
-        // Top bar
+        // Top bar: a floating glass pill over the photo, same look as the
+        // bottom bar on the main screens.
         androidx.compose.animation.AnimatedVisibility(
             visible = chromeVisible,
             enter = androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            Row(
+            val topShape = RoundedCornerShape(24.dp)
+            Column(
                 Modifier
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color(0xCC000000), Color(0x00000000))
+                            listOf(Color(0x99000000), Color(0x00000000))
                         )
                     )
                     .statusBarsPadding()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                IconButton(onClick = { nav.popBackStack() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
-                }
-                Column(Modifier.weight(1f)) {
-                    val m = items.getOrNull(pagerState.currentPage)
-                    Text(
-                        fullDate(m?.dateTaken ?: 0L),
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text("${pagerState.currentPage + 1} / ${items.size}", color = Color.Gray, fontSize = 11.sp)
-                }
-                IconButton(onClick = { showInfo = true }) {
-                    Icon(Icons.Filled.Info, "Info", tint = Color.White)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(topShape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xD91E1E28), Color(0xD90D0D12))
+                            )
+                        )
+                        .border(1.dp, Color(0x26FFFFFF), topShape)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { nav.popBackStack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        val m = items.getOrNull(pagerState.currentPage)
+                        Text(
+                            fullDate(m?.dateTaken ?: 0L),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "${pagerState.currentPage + 1} / ${items.size}",
+                            color = Color(0xFF9A9FAE),
+                            fontSize = 11.sp
+                        )
+                    }
+                    IconButton(onClick = { showInfo = true }) {
+                        Icon(Icons.Filled.Info, "Info", tint = Color.White)
+                    }
                 }
             }
         }
@@ -291,53 +312,68 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
             exit = androidx.compose.animation.fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Row(
-            Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0x00000000), Color(0xCC000000))
+            val barShape = RoundedCornerShape(26.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0x00000000), Color(0x99000000))
+                        )
                     )
-                )
-                .navigationBarsPadding()
-                .padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            if (item != null) {
-                ActionIcon(Icons.Filled.Share, "Share") { share(item) }
-                if (!item.isVideo) {
-                    ActionIcon(Icons.Filled.Edit, "Edit") {
-                        nav.navigate("editor/${item.id}")
-                    }
-                } else {
-                    ActionIcon(Icons.Filled.ContentCut, "Trim") {
-                        nav.navigate("trim/${item.id}")
-                    }
-                }
-                ActionIcon(
-                    if (MediaLib.norm(item.uri) in favSet) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    "Favorite"
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(barShape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xD91E1E28), Color(0xD90D0D12))
+                            )
+                        )
+                        .border(1.dp, Color(0x26FFFFFF), barShape)
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    scope.launch { MediaLib.toggleFavorite(item.uri) }
+                    if (item != null) {
+                        ActionIcon(Icons.Filled.Share, "Share") { share(item) }
+                        if (!item.isVideo) {
+                            ActionIcon(Icons.Filled.Edit, "Edit") {
+                                nav.navigate("editor/${item.id}")
+                            }
+                        } else {
+                            ActionIcon(Icons.Filled.ContentCut, "Trim") {
+                                nav.navigate("trim/${item.id}")
+                            }
+                        }
+                        ActionIcon(
+                            if (MediaLib.norm(item.uri) in favSet) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            "Favorite"
+                        ) {
+                            scope.launch { MediaLib.toggleFavorite(item.uri) }
+                        }
+                        ActionIcon(
+                            if (slideshow) Icons.Filled.Pause else Icons.Filled.Slideshow,
+                            if (slideshow) "Stop" else "Slideshow"
+                        ) { slideshow = !slideshow }
+                        if (item.isVideo) {
+                            ActionIcon(
+                                if (playAll) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                if (playAll) "Stop" else "Play all"
+                            ) { playAll = !playAll }
+                        }
+                        if (!item.isVideo) {
+                            ActionIcon(Icons.Filled.Face, "People") { showPeople = true }
+                        }
+                        ActionIcon(Icons.Filled.Wallpaper, if (wallpaperBusy) "Setting…" else "Wallpaper") {
+                            if (!wallpaperBusy) wallpaperDialog = true
+                        }
+                        ActionIcon(Icons.Filled.Delete, "Delete") { trash(item) }
+                    }
                 }
-                ActionIcon(
-                    if (slideshow) Icons.Filled.Pause else Icons.Filled.Slideshow,
-                    if (slideshow) "Stop slideshow" else "Slideshow"
-                ) { slideshow = !slideshow }
-                if (item.isVideo) {
-                    ActionIcon(
-                        if (playAll) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        if (playAll) "Stop play all" else "Play all videos"
-                    ) { playAll = !playAll }
-                }
-                if (!item.isVideo) {
-                    ActionIcon(Icons.Filled.Face, "People in this photo") { showPeople = true }
-                }
-                ActionIcon(Icons.Filled.Wallpaper, if (wallpaperBusy) "Setting…" else "Wallpaper") {
-                    if (!wallpaperBusy) wallpaperDialog = true
-                }
-                ActionIcon(Icons.Filled.Delete, "Delete") { trash(item) }
-            }
             }
         }
 
@@ -348,9 +384,14 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
                 Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 74.dp)
+                    .padding(bottom = 96.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xE61E1E28), Color(0xE60D0D12))
+                        )
+                    )
+                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(50))
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
@@ -358,8 +399,9 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
                     val selected = kotlin.math.abs(videoSpeed - value) < 0.01f
                     Text(
                         if (value == 1f) "1×" else "${value}×",
-                        color = if (selected) Color.Black else Color.White,
+                        color = if (selected) Color.Black else Color(0xFF9A9FAE),
                         fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(if (selected) Color(0xFF9DB8FF) else Color.Transparent)
@@ -381,7 +423,7 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
         if (wallpaperDialog) {
             AlertDialog(
                 onDismissRequest = { wallpaperDialog = false },
-                containerColor = Color(0xFF15151B),
+                containerColor = Color(0xFF141419),
                 title = { Text("Set as wallpaper", color = Color.White) },
                 text = {
                     Column {
@@ -408,7 +450,7 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
 
         if (showInfo) {
             val m = current()
-            ModalBottomSheet(onDismissRequest = { showInfo = false }, containerColor = Color(0xFF15151B)) {
+            ModalBottomSheet(onDismissRequest = { showInfo = false }, containerColor = Color(0xFF141419)) {
                 if (m != null) {
                     Column(Modifier.padding(24.dp)) {
                         Text(m.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
@@ -428,11 +470,21 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
 
 @Composable
 private fun ActionIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = onClick) {
-            Icon(icon, label, tint = Color.White)
-        }
-        Text(label, color = Color(0xFFBBBBBB), fontSize = 10.sp)
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size(22.dp))
+        Text(
+            label,
+            color = Color(0xFF9A9FAE),
+            fontSize = 9.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 2.dp)
+        )
     }
 }
 
