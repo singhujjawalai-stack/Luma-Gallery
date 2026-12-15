@@ -94,7 +94,7 @@ fun HiddenScreen(nav: NavHostController) {
                     item {
                         Text(
                             "Hidden folders",
-                            color = Color(0xFF82B1FF),
+                            color = Color(0xFF9DB8FF),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -118,7 +118,7 @@ fun HiddenScreen(nav: NavHostController) {
                                     AppDb.db.hiddenDao().unhide(h.bucketId)
                                     MediaLib.refresh(context)
                                 }
-                            }) { Text("Unhide", color = Color(0xFF82B1FF)) }
+                            }) { Text("Unhide", color = Color(0xFF9DB8FF)) }
                         }
                     }
                 }
@@ -127,7 +127,7 @@ fun HiddenScreen(nav: NavHostController) {
                     item {
                         Text(
                             "Hidden photos & videos",
-                            color = Color(0xFF82B1FF),
+                            color = Color(0xFF9DB8FF),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -147,7 +147,7 @@ fun HiddenScreen(nav: NavHostController) {
                                 Modifier
                                     .size(52.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF1B1B24))
+                                    .background(Color(0xFF1A1A20))
                             ) {
                                 if (item != null) {
                                     AsyncImage(
@@ -187,7 +187,7 @@ fun HiddenScreen(nav: NavHostController) {
                                     AppDb.db.hiddenItemDao().unhide(hidden.uri)
                                     MediaLib.refresh(context)
                                 }
-                            }) { Text("Unhide", color = Color(0xFF82B1FF)) }
+                            }) { Text("Unhide", color = Color(0xFF9DB8FF)) }
                         }
                     }
                 }

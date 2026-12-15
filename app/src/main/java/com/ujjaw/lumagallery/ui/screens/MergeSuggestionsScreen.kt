@@ -59,9 +59,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val MergeBg = Color(0xFF0E0E13)
+private val MergeBg = Color(0xFF000000)
 private val MergeMuted = Color(0xFF8A8FA3)
-private val MergeCard = Color(0xFF16161E)
+private val MergeCard = Color(0xFF15151B)
 
 /** Identity vectors use at most this many faces per group (best quality first). */
 private const val MAX_CENTROID_FACES = 40

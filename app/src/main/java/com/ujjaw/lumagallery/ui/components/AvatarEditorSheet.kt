@@ -349,7 +349,7 @@ private fun CropEditor(
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(14.dp))
                 .border(1.dp, Color(0xFF3A3A48), RoundedCornerShape(14.dp))
-                .background(Color(0xFF23232E)),
+                .background(Color(0xFF26262E)),
             contentAlignment = Alignment.Center
         ) {
             if (bmp == null && failed) {

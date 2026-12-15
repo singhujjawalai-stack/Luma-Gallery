@@ -39,10 +39,10 @@ import coil.compose.AsyncImage
 import com.ujjaw.lumagallery.data.MediaLib
 import com.ujjaw.lumagallery.util.formatSize
 
-private val StoreBg = Color(0xFF0E0E13)
-private val StoreCard = Color(0xFF16161E)
+private val StoreBg = Color(0xFF000000)
+private val StoreCard = Color(0xFF15151B)
 private val StoreMuted = Color(0xFF8A8FA3)
-private val StoreAccent = Color(0xFF82B1FF)
+private val StoreAccent = Color(0xFF9DB8FF)
 
 /** Storage overview computed from the MediaStore rows the gallery already has. */
 @Composable

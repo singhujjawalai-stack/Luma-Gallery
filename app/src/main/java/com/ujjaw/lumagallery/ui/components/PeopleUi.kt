@@ -80,11 +80,11 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
 
-val PeopleAccent = Color(0xFF82B1FF)
+val PeopleAccent = Color(0xFF9DB8FF)
 val PeopleDanger = Color(0xFFFF5252)
-val PeopleSheetBg = Color(0xFF16161E)
+val PeopleSheetBg = Color(0xFF15151B)
 private val PeopleMuted = Color(0xFF8A8FA3)
-private val PeopleAvatarBg = Color(0xFF23232E)
+private val PeopleAvatarBg = Color(0xFF26262E)
 
 private val PERSON_NUMBER = Regex("^Person\\s+\\d+$", RegexOption.IGNORE_CASE)
 
@@ -408,7 +408,7 @@ fun PersonPickerSheet(
                         unfocusedTextColor = Color.White,
                         cursorColor = PeopleAccent,
                         focusedBorderColor = PeopleAccent,
-                        unfocusedBorderColor = Color(0xFF2E2E3A)
+                        unfocusedBorderColor = Color(0xFF2A2A33)
                     )
                 )
             }
@@ -539,7 +539,7 @@ fun NamePersonSheet(
                     unfocusedTextColor = Color.White,
                     cursorColor = PeopleAccent,
                     focusedBorderColor = PeopleAccent,
-                    unfocusedBorderColor = Color(0xFF2E2E3A)
+                    unfocusedBorderColor = Color(0xFF2A2A33)
                 )
             )
             Button(

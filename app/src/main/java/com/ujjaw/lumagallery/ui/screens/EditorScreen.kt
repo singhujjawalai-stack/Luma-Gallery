@@ -233,11 +233,11 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Couldn't open this photo for editing", color = Color.White, fontSize = 15.sp)
                     TextButton(onClick = { nav.popBackStack() }) {
-                        Text("Go back", color = Color(0xFF82B1FF))
+                        Text("Go back", color = Color(0xFF9DB8FF))
                     }
                 }
             } else {
-                CircularProgressIndicator(color = Color(0xFF82B1FF))
+                CircularProgressIndicator(color = Color(0xFF9DB8FF))
             }
         }
         return
@@ -336,7 +336,7 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
                 Icon(Icons.Filled.Close, "Close", tint = Color.White)
             }
             Text("Edit", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-            if (saving) CircularProgressIndicator(Modifier.size(22.dp), color = Color(0xFF82B1FF))
+            if (saving) CircularProgressIndicator(Modifier.size(22.dp), color = Color(0xFF9DB8FF))
             TextButton(
                 enabled = !saving,
                 onClick = {
@@ -378,7 +378,7 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
                         }
                     }
                 }
-            ) { Text("Save", color = if (saving) Color.Gray else Color(0xFF82B1FF)) }
+            ) { Text("Save", color = if (saving) Color.Gray else Color(0xFF9DB8FF)) }
         }
 
         // Preview area
@@ -505,7 +505,7 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
             itemsIndexed(FILTER_NAMES) { i, name ->
                 Text(
                     name,
-                    color = if (filterIdx == i) Color(0xFF82B1FF) else Color(0xFF999999),
+                    color = if (filterIdx == i) Color(0xFF9DB8FF) else Color(0xFF999999),
                     fontWeight = if (filterIdx == i) FontWeight.Bold else FontWeight.Normal,
                     fontSize = 13.sp,
                     modifier = Modifier
@@ -533,7 +533,7 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
                             brightnessPct = 0
                             contrastPct = 0
                             saturationPct = 0
-                        }) { Text("Reset", color = Color(0xFF82B1FF), fontSize = 12.sp) }
+                        }) { Text("Reset", color = Color(0xFF9DB8FF), fontSize = 12.sp) }
                     }
                 }
                 listOf(
@@ -578,7 +578,7 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
                         fontSize = 12.sp,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (aspectIdx == i) Color(0xFF82B1FF) else Color(0xFF1B1B24))
+                            .background(if (aspectIdx == i) Color(0xFF9DB8FF) else Color.Transparent)
                             .clickable {
                                 aspectIdx = i
                                 if (ratio != null && containerSize != IntSize.Zero) {
@@ -614,7 +614,7 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 4.dp)
-                .background(Color(0xFF16161E), CircleShape)
+                .background(Color(0xFF15151B), CircleShape)
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -623,7 +623,7 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
                 adjustMode = !adjustMode
                 cropMode = false
                 drawMode = false
-            }) { Icon(Icons.Filled.Tune, "Adjust", tint = if (adjustMode) Color(0xFF82B1FF) else Color.White) }
+            }) { Icon(Icons.Filled.Tune, "Adjust", tint = if (adjustMode) Color(0xFF9DB8FF) else Color.White) }
 
             IconButton(onClick = {
                 commitStrokes()
@@ -669,12 +669,12 @@ fun EditorScreen(nav: NavHostController, mediaId: Long) {
                         Size(containerSize.width * 0.8f, containerSize.height * 0.8f)
                     )
                 }
-            }) { Icon(Icons.Filled.Crop, "Crop", tint = if (cropMode) Color(0xFF82B1FF) else Color.White) }
+            }) { Icon(Icons.Filled.Crop, "Crop", tint = if (cropMode) Color(0xFF9DB8FF) else Color.White) }
 
             IconButton(onClick = {
                 drawMode = !drawMode
                 cropMode = false
-            }) { Icon(Icons.Filled.Draw, "Draw", tint = if (drawMode) Color(0xFF82B1FF) else Color.White) }
+            }) { Icon(Icons.Filled.Draw, "Draw", tint = if (drawMode) Color(0xFF9DB8FF) else Color.White) }
 
             if (drawMode) {
                 DRAW_COLORS.forEach { c ->

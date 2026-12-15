@@ -2,6 +2,7 @@ package com.ujjaw.lumagallery.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -78,7 +79,7 @@ import com.ujjaw.lumagallery.ui.components.requireUnlock
 import com.ujjaw.lumagallery.ui.components.pinchToZoomSteps
 import kotlinx.coroutines.launch
 
-private val AlbumAccent = Color(0xFF82B1FF)
+private val AlbumAccent = Color(0xFF9DB8FF)
 
 @Composable
 fun AlbumsScreen(nav: NavHostController) {
@@ -112,14 +113,14 @@ fun AlbumsScreen(nav: NavHostController) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 "Albums",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
-                fontSize = 26.sp,
+                fontSize = 24.sp,
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = {
@@ -160,7 +161,7 @@ fun AlbumsScreen(nav: NavHostController) {
                             SettingsStore.updateGridColumns((SettingsStore.gridColumns + 1).coerceIn(2, 6))
                         }
                     },
-                contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 96.dp),
+                contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 128.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -226,7 +227,7 @@ fun AlbumsScreen(nav: NavHostController) {
         val isLocked = album.bucketId in lockedFolderIds
         AlertDialog(
             onDismissRequest = { folderMenuFor = null },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = { Text(album.name, color = Color.White, maxLines = 1) },
             text = {
                 Column {
@@ -270,7 +271,7 @@ fun AlbumsScreen(nav: NavHostController) {
     deletingAlbum?.let { album ->
         AlertDialog(
             onDismissRequest = { deletingAlbum = null },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = { Text("Delete album?", color = Color.White) },
             text = {
                 Text(
@@ -303,7 +304,7 @@ private fun AlbumNameDialog(
     var text by remember(initial) { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF16161E),
+        containerColor = Color(0xFF15151B),
         title = { Text(title, color = Color.White) },
         text = {
             OutlinedTextField(
@@ -316,7 +317,7 @@ private fun AlbumNameDialog(
                     unfocusedTextColor = Color.White,
                     cursorColor = AlbumAccent,
                     focusedBorderColor = AlbumAccent,
-                    unfocusedBorderColor = Color(0xFF2E2E3A)
+                    unfocusedBorderColor = Color(0xFF2A2A33)
                 )
             )
         },
@@ -337,7 +338,7 @@ private fun PinCard(label: String, count: Int, icon: androidx.compose.ui.graphic
     Box(
         modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF1B1B24))
+            .background(Color(0xFF1A1A20))
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center
@@ -383,7 +384,7 @@ private fun UserAlbumCard(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF1B1B24)),
+                    .background(Color(0xFF1A1A20)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Filled.PhotoLibrary, null, tint = Color(0xFF4A4A5A), modifier = Modifier.size(40.dp))
@@ -755,7 +756,7 @@ fun UserAlbumScreen(nav: NavHostController, albumId: Long) {
     if (deleting && album != null) {
         AlertDialog(
             onDismissRequest = { deleting = false },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = { Text("Delete album?", color = Color.White) },
             text = {
                 Text(

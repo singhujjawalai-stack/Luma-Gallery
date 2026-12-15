@@ -128,10 +128,10 @@ fun TrimVideoScreen(nav: NavHostController, mediaId: Long) {
                 modifier = Modifier.weight(1f)
             )
             if (saving) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color(0xFF82B1FF))
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color(0xFF9DB8FF))
             }
             TextButton(onClick = { saveTrim() }, enabled = !saving) {
-                Text("Save copy", color = if (saving) Color.Gray else Color(0xFF82B1FF))
+                Text("Save copy", color = if (saving) Color.Gray else Color(0xFF9DB8FF))
             }
         }
 

@@ -1,6 +1,7 @@
 package com.ujjaw.lumagallery.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -118,7 +119,7 @@ fun CleanupScreen(nav: NavHostController) {
                 CircularProgressIndicator(
                     Modifier.padding(end = 14.dp),
                     strokeWidth = 2.dp,
-                    color = Color(0xFF82B1FF)
+                    color = Color(0xFF9DB8FF)
                 )
             }
         }
@@ -131,11 +132,11 @@ fun CleanupScreen(nav: NavHostController) {
                 val sel = tab == index
                 Text(
                     t.label,
-                    color = if (sel) Color.Black else Color.White,
+                    color = if (sel) Color.Black else Color(0xFF9A9FAE),
                     fontSize = 13.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (sel) Color(0xFF82B1FF) else Color(0xFF1B1B24))
+                        .background(if (sel) Color(0xFF9DB8FF) else Color.Transparent)
                         .clickable { tab = index }
                         .padding(horizontal = 14.dp, vertical = 7.dp)
                 )

@@ -169,7 +169,7 @@ fun MediaGrid(
     actionItem?.let { item ->
         AlertDialog(
             onDismissRequest = { actionItem = null },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = {
                 Text(item.name, color = Color.White, fontSize = 15.sp, maxLines = 1)
             },
@@ -212,7 +212,7 @@ fun MediaGrid(
                         actionItem = null
                         selecting = true
                         if (item.uri !in selected) selected.add(item.uri)
-                    }) { Text("Select", color = Color(0xFF82B1FF)) }
+                    }) { Text("Select", color = Color(0xFF9DB8FF)) }
 
                     TextButton(onClick = {
                         actionItem = null
@@ -327,7 +327,7 @@ fun MediaGrid(
     if (albumPicker) {
         AlertDialog(
             onDismissRequest = { albumPicker = false },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = { Text("Add to album", color = Color.White) },
             text = {
                 Column(
@@ -347,7 +347,7 @@ fun MediaGrid(
                         albumPicker = false
                         newAlbumName = ""
                         newAlbumForSelection = true
-                    }) { Text("New album…", color = Color(0xFF82B1FF)) }
+                    }) { Text("New album…", color = Color(0xFF9DB8FF)) }
                 }
             },
             confirmButton = {},
@@ -360,7 +360,7 @@ fun MediaGrid(
     if (newAlbumForSelection) {
         AlertDialog(
             onDismissRequest = { newAlbumForSelection = false },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = { Text("New album", color = Color.White) },
             text = {
                 OutlinedTextField(
@@ -371,9 +371,9 @@ fun MediaGrid(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        cursorColor = Color(0xFF82B1FF),
-                        focusedBorderColor = Color(0xFF82B1FF),
-                        unfocusedBorderColor = Color(0xFF2E2E3A)
+                        cursorColor = Color(0xFF9DB8FF),
+                        focusedBorderColor = Color(0xFF9DB8FF),
+                        unfocusedBorderColor = Color(0xFF2A2A33)
                     )
                 )
             },
@@ -389,7 +389,7 @@ fun MediaGrid(
                             addSelectedToAlbum(id)
                         }
                     }
-                }) { Text("Create", color = Color(0xFF82B1FF)) }
+                }) { Text("Create", color = Color(0xFF9DB8FF)) }
             },
             dismissButton = {
                 TextButton(onClick = { newAlbumForSelection = false }) {
@@ -460,12 +460,12 @@ fun MediaGrid(
                                 Box(
                                     Modifier
                                         .matchParentSize()
-                                        .border(3.dp, Color(0xFF82B1FF))
+                                        .border(3.dp, Color(0xFF9DB8FF))
                                 )
                                 Icon(
                                     Icons.Filled.CheckCircle,
                                     contentDescription = "Selected",
-                                    tint = Color(0xFF82B1FF),
+                                    tint = Color(0xFF9DB8FF),
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(6.dp)
@@ -564,7 +564,7 @@ fun MediaGrid(
                     }) {
                         Text(
                             if (allSelected) "Clear" else "Select all",
-                            color = Color(0xFF82B1FF),
+                            color = Color(0xFF9DB8FF),
                             fontSize = 13.sp
                         )
                     }

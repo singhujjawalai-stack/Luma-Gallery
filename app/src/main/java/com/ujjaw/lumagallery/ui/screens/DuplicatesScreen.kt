@@ -68,10 +68,10 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.max
 
-private val DupBg = Color(0xFF0E0E13)
+private val DupBg = Color(0xFF000000)
 private val DupMuted = Color(0xFF8A8FA3)
-private val DupCard = Color(0xFF16161E)
-private val DupAccent = Color(0xFF82B1FF)
+private val DupCard = Color(0xFF15151B)
+private val DupAccent = Color(0xFF9DB8FF)
 private val DupDanger = Color(0xFFFF5252)
 
 private data class DupGroup(
@@ -257,7 +257,7 @@ fun DuplicatesScreen(nav: NavHostController) {
                     .height(2.dp)
                     .padding(horizontal = 16.dp),
                 color = DupAccent,
-                trackColor = Color(0xFF23232E)
+                trackColor = Color(0xFF26262E)
             )
         }
 
@@ -386,7 +386,7 @@ private fun DupThumb(item: MediaItem, keep: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(10.dp))
             .border(
                 if (keep) 2.dp else 1.dp,
-                if (keep) DupAccent else Color(0xFF2E2E3A),
+                if (keep) DupAccent else Color(0xFF2A2A33),
                 RoundedCornerShape(10.dp)
             )
             .clickable(onClick = onClick)

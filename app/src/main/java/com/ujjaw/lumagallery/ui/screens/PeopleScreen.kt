@@ -3,6 +3,7 @@ package com.ujjaw.lumagallery.ui.screens
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -218,7 +219,7 @@ fun PeopleScreen(nav: NavHostController) {
         running && total > 0 -> "Scanning $done of $total photos…"
         running -> "Scanning your photos…"
         persons.isEmpty() -> "Face groups never leave this device"
-        else -> "${persons.size} people · ${faces.size} faces found"
+        else -> "${persons.size} people · ${faces.size} faces"
     }
 
     Column(
@@ -237,7 +238,7 @@ fun PeopleScreen(nav: NavHostController) {
                     "People",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp
+                    fontSize = 24.sp
                 )
                 Text(subtitle, color = Muted, fontSize = 12.sp)
             }
@@ -306,7 +307,7 @@ fun PeopleScreen(nav: NavHostController) {
                     .height(2.dp)
                     .padding(horizontal = 16.dp),
                 color = PeopleAccent,
-                trackColor = Color(0xFF23232E)
+                trackColor = Color(0xFF26262E)
             )
         }
 
@@ -324,7 +325,7 @@ fun PeopleScreen(nav: NavHostController) {
                     unfocusedTextColor = Color.White,
                     cursorColor = PeopleAccent,
                     focusedBorderColor = PeopleAccent,
-                    unfocusedBorderColor = Color(0xFF2E2E3A)
+                    unfocusedBorderColor = Color(0xFF2A2A33)
                 )
             )
         }
@@ -361,7 +362,7 @@ fun PeopleScreen(nav: NavHostController) {
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 128.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.weight(1f)
@@ -598,7 +599,7 @@ fun PeopleScreen(nav: NavHostController) {
     removing?.let { person ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            containerColor = Color(0xFF1B1B24),
+            containerColor = Color(0xFF1A1A20),
             title = { Text("Remove this group?", color = Color.White) },
             text = {
                 Text(
@@ -667,7 +668,7 @@ private fun NeedsNameRow(
             Modifier.padding(top = 6.dp)
         )
         Text(
-            "Tap a face and type who it is. Names stay on your phone.",
+            "Tap a face to name it. Names stay on your phone.",
             color = Muted,
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -1186,7 +1187,7 @@ fun PersonScreen(nav: NavHostController, id: Long) {
     if (removing) {
         AlertDialog(
             onDismissRequest = { removing = false },
-            containerColor = Color(0xFF1B1B24),
+            containerColor = Color(0xFF1A1A20),
             title = { Text("Remove this group?", color = Color.White) },
             text = {
                 Text(

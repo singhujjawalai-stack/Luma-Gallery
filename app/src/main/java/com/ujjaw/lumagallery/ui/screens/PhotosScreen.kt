@@ -1,6 +1,7 @@
 package com.ujjaw.lumagallery.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -124,7 +125,7 @@ fun PhotosScreen(nav: NavHostController) {
         val item = shownItem
         AlertDialog(
             onDismissRequest = { actionItem = null },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = { Text(item.name, color = Color.White, fontSize = 15.sp, maxLines = 1) },
             text = {
                 Column {
@@ -179,7 +180,7 @@ fun PhotosScreen(nav: NavHostController) {
         val g = shownMemory
         AlertDialog(
             onDismissRequest = { memoryMenu = null },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = { Text(g.title, color = Color.White, fontSize = 15.sp) },
             text = {
                 Column {
@@ -225,8 +226,9 @@ fun PhotosScreen(nav: NavHostController) {
             Text(
                 "Photos",
                 color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 28.sp,
+                letterSpacing = (-0.5).sp,
                 modifier = Modifier.weight(1f)
             )
             Box {
@@ -249,24 +251,22 @@ fun PhotosScreen(nav: NavHostController) {
                     }
                 }
             }
-            IconButton(onClick = { nav.navigate("search") }) {
-                Icon(Icons.Filled.Search, "Search", tint = Color.White)
-            }
         }
         // Photo / video / favorites filter
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("All" to 0, "Photos" to 1, "Videos" to 2, "Favorites" to 3).forEach { (label, v) ->
                 val sel = kind == v
                 Text(
                     label,
-                    color = if (sel) Color.Black else Color.White,
+                    color = if (sel) Color.Black else Color(0xFF9A9FAE),
                     fontSize = 13.sp,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (sel) Color(0xFF82B1FF) else Color(0xFF1B1B24))
+                        .background(if (sel) Color(0xFF9DB8FF) else Color.Transparent)
                         .clickable { kind = v }
                         .padding(horizontal = 14.dp, vertical = 7.dp)
                 )
@@ -313,25 +313,18 @@ fun PhotosScreen(nav: NavHostController) {
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF1B1B24))
-                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                    .background(Color(0xFF1A1A20))
+                    .padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Trash holds ${formatSize(trashed.sumOf { it.size })}",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        "${trashed.size} item${if (trashed.size == 1) "" else "s"} — empty it to free space",
-                        color = Color(0xFF8A8FA3),
-                        fontSize = 11.sp
-                    )
-                }
+                Text(
+                    "Trash: ${formatSize(trashed.sumOf { it.size })} · ${trashed.size} item${if (trashed.size == 1) "" else "s"}",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f)
+                )
                 TextButton(onClick = { nav.navigate("trash") }) {
-                    Text("Open", color = Color(0xFF82B1FF), fontSize = 12.sp)
+                    Text("Open", color = Color(0xFF9DB8FF), fontSize = 12.sp)
                 }
                 IconButton(onClick = {
                     // X == switch off. Settings can turn it back on at any time.
@@ -355,17 +348,6 @@ fun PhotosScreen(nav: NavHostController) {
         } else {
             val memories = remember(filtered) { onThisDay(filtered) }
             val months = remember(filtered) { monthMemories(filtered) }
-            if (recent.isNotEmpty()) {
-                RecentRow(
-                    items = recent,
-                    onOpen = { idx ->
-                        ViewerSession.items.clear()
-                        ViewerSession.items.addAll(recent)
-                        nav.navigate("viewer/$idx")
-                    },
-                    onLongPress = { actionItem = it }
-                )
-            }
             if (!com.ujjaw.lumagallery.data.SettingsStore.hideMemories && memories.isNotEmpty()) {
                 MemoryRow("On this day", memories, nav) { memoryMenu = it }
             }
@@ -381,7 +363,7 @@ fun PhotosScreen(nav: NavHostController) {
                 },
                 onEdit = { item -> nav.navigate("editor/${item.id}") },
                 modifier = Modifier.weight(1f),
-                bottomPad = 96.dp
+                bottomPad = 132.dp
             )
         }
     }
@@ -397,7 +379,7 @@ private fun RecentRow(
     val context = LocalContext.current
     Column(Modifier.padding(top = 8.dp)) {
         Text(
-            text = "Recently viewed",
+            text = "Recent",
             color = Color.White,
             fontWeight = FontWeight.Bold,
             fontSize = 18.sp,
@@ -448,13 +430,13 @@ private fun RecentRow(
 @Composable
 private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostController, onLongPress: (MemoryGroup) -> Unit) {
     val context = LocalContext.current
-    Column(Modifier.padding(top = 8.dp)) {
+    Column(Modifier.padding(top = 4.dp)) {
         Text(
             text = title,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            color = Color(0xFF9A9FAE),
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
         )
         LazyRow(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
@@ -467,8 +449,8 @@ private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostCont
                 val cover = g.items.firstOrNull { !it.isVideo } ?: g.items.firstOrNull() ?: return@items
                 Box(
                     Modifier
-                        .width(150.dp)
-                        .height(110.dp)
+                        .width(132.dp)
+                        .height(88.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .combinedClickable(
                             onClick = {
@@ -493,13 +475,13 @@ private fun MemoryRow(title: String, groups: List<MemoryGroup>, nav: NavHostCont
                             .background(
                                 Brush.verticalGradient(
                                     listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)),
-                                    startY = 60f
+                                    startY = 46f
                                 )
                             )
                     )
-                    Column(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
-                        Text(g.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text(g.subtitle, color = Color(0xFFCCCCCC), fontSize = 11.sp)
+                    Column(Modifier.align(Alignment.BottomStart).padding(6.dp)) {
+                        Text(g.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text(g.subtitle, color = Color(0xFFCCCCCC), fontSize = 10.sp)
                     }
                 }
             }

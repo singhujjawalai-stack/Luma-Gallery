@@ -137,7 +137,7 @@ fun MemoryScreen(nav: NavHostController) {
                     CircularProgressIndicator(
                         Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = Color(0xFF82B1FF)
+                        color = Color(0xFF9DB8FF)
                     )
                 } else {
                     Icon(Icons.Filled.PhotoLibrary, "Make collage", tint = Color.White)

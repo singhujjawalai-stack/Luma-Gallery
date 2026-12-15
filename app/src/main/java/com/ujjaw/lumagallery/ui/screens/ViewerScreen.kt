@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -254,7 +255,11 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.35f))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xCC000000), Color(0x00000000))
+                        )
+                    )
                     .statusBarsPadding()
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -289,7 +294,11 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
             Row(
             Modifier
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.35f))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x00000000), Color(0xCC000000))
+                    )
+                )
                 .navigationBarsPadding()
                 .padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
@@ -353,7 +362,7 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
                         fontSize = 12.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (selected) Color(0xFF82B1FF) else Color.Transparent)
+                            .background(if (selected) Color(0xFF9DB8FF) else Color.Transparent)
                             .clickable {
                                 videoSpeed = value
                                 com.ujjaw.lumagallery.util.VideoProgressStore.setSpeed(context, value)
@@ -372,21 +381,21 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
         if (wallpaperDialog) {
             AlertDialog(
                 onDismissRequest = { wallpaperDialog = false },
-                containerColor = Color(0xFF16161E),
+                containerColor = Color(0xFF15151B),
                 title = { Text("Set as wallpaper", color = Color.White) },
                 text = {
                     Column {
                         Text("Choose where to apply this wallpaper.", color = Color.Gray, fontSize = 13.sp)
                         TextButton(onClick = { setWallpaper(WallpaperManager.FLAG_SYSTEM) }) {
-                            Text("Home screen", color = Color(0xFF82B1FF))
+                            Text("Home screen", color = Color(0xFF9DB8FF))
                         }
                         TextButton(onClick = { setWallpaper(WallpaperManager.FLAG_LOCK) }) {
-                            Text("Lock screen", color = Color(0xFF82B1FF))
+                            Text("Lock screen", color = Color(0xFF9DB8FF))
                         }
                         TextButton(onClick = {
                             setWallpaper(WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
                         }) {
-                            Text("Both", color = Color(0xFF82B1FF))
+                            Text("Both", color = Color(0xFF9DB8FF))
                         }
                     }
                 },
@@ -399,7 +408,7 @@ fun ViewerScreen(nav: NavHostController, startIndex: Int) {
 
         if (showInfo) {
             val m = current()
-            ModalBottomSheet(onDismissRequest = { showInfo = false }, containerColor = Color(0xFF16161E)) {
+            ModalBottomSheet(onDismissRequest = { showInfo = false }, containerColor = Color(0xFF15151B)) {
                 if (m != null) {
                     Column(Modifier.padding(24.dp)) {
                         Text(m.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)

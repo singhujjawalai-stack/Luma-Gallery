@@ -196,7 +196,7 @@ fun PhotoPeopleSheet(uri: String, onDismiss: () -> Unit) {
     renaming?.let { person ->
         AlertDialog(
             onDismissRequest = { renaming = null },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = { Text("Name this person", color = Color.White) },
             text = {
                 OutlinedTextField(
@@ -209,7 +209,7 @@ fun PhotoPeopleSheet(uri: String, onDismiss: () -> Unit) {
                         unfocusedTextColor = Color.White,
                         cursorColor = PeopleAccent,
                         focusedBorderColor = PeopleAccent,
-                        unfocusedBorderColor = Color(0xFF2E2E3A)
+                        unfocusedBorderColor = Color(0xFF2A2A33)
                     )
                 )
             },
@@ -236,7 +236,7 @@ fun PhotoPeopleSheet(uri: String, onDismiss: () -> Unit) {
     newFace?.let { face ->
         AlertDialog(
             onDismissRequest = { newFace = null },
-            containerColor = Color(0xFF16161E),
+            containerColor = Color(0xFF15151B),
             title = { Text("New person", color = Color.White) },
             text = {
                 OutlinedTextField(
@@ -249,7 +249,7 @@ fun PhotoPeopleSheet(uri: String, onDismiss: () -> Unit) {
                         unfocusedTextColor = Color.White,
                         cursorColor = PeopleAccent,
                         focusedBorderColor = PeopleAccent,
-                        unfocusedBorderColor = Color(0xFF2E2E3A)
+                        unfocusedBorderColor = Color(0xFF2A2A33)
                     )
                 )
             },

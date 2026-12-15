@@ -132,7 +132,7 @@ fun TrashScreen(nav: NavHostController) {
     if (oldItems.isNotEmpty() && !askedOld) {
         AlertDialog(
             onDismissRequest = { askedOld = true },
-            containerColor = Color(0xFF1B1B24),
+            containerColor = Color(0xFF1A1A20),
             title = { Text("Remove old trash?", color = Color.White) },
             text = {
                 Text(
@@ -149,7 +149,7 @@ fun TrashScreen(nav: NavHostController) {
                 }) { Text("Remove", color = Color(0xFFFF5252)) }
             },
             dismissButton = {
-                TextButton(onClick = { askedOld = true }) { Text("Keep", color = Color(0xFF82B1FF)) }
+                TextButton(onClick = { askedOld = true }) { Text("Keep", color = Color(0xFF9DB8FF)) }
             }
         )
     }
@@ -165,14 +165,14 @@ fun TrashScreen(nav: NavHostController) {
     dialogItem?.let { item ->
         AlertDialog(
             onDismissRequest = { dialogItem = null },
-            containerColor = Color(0xFF1B1B24),
+            containerColor = Color(0xFF1A1A20),
             title = { Text("Trashed item", color = Color.White) },
             text = { Text("${item.name}\n\nRestore it back to your library, or delete it forever.", color = Color.Gray) },
             confirmButton = {
                 TextButton(onClick = {
                     dialogItem = null
                     launch(MediaLib.restoreRequest(context, listOf(android.net.Uri.parse(item.uri))))
-                }) { Text("Restore", color = Color(0xFF82B1FF)) }
+                }) { Text("Restore", color = Color(0xFF9DB8FF)) }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -231,7 +231,7 @@ fun TrashScreen(nav: NavHostController) {
                     onClick = {
                         launch(MediaLib.restoreRequest(context, trashed.map { android.net.Uri.parse(it.uri) }))
                     }
-                ) { Text("Restore all", color = Color(0xFF82B1FF)) }
+                ) { Text("Restore all", color = Color(0xFF9DB8FF)) }
                 TextButton(
                     enabled = trashed.isNotEmpty(),
                     onClick = {

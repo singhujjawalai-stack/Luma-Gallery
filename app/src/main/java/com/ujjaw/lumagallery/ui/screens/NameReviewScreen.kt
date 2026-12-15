@@ -62,8 +62,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val ReviewBg = Color(0xFF0E0E13)
-private val ReviewAccent = Color(0xFF82B1FF)
+private val ReviewBg = Color(0xFF000000)
+private val ReviewAccent = Color(0xFF9DB8FF)
 private val ReviewMuted = Color(0xFF8A8FA3)
 
 /**
@@ -248,7 +248,7 @@ fun NameReviewScreen(nav: NavHostController) {
                     unfocusedTextColor = Color.White,
                     cursorColor = ReviewAccent,
                     focusedBorderColor = ReviewAccent,
-                    unfocusedBorderColor = Color(0xFF2E2E3A)
+                    unfocusedBorderColor = Color(0xFF2A2A33)
                 )
             )
 
@@ -272,7 +272,7 @@ fun NameReviewScreen(nav: NavHostController) {
                             color = Color(0xFFBBBBBB),
                             fontSize = 12.sp,
                             modifier = Modifier
-                                .background(Color(0xFF1B1B24), RoundedCornerShape(50))
+                                .background(Color(0xFF1A1A20), RoundedCornerShape(50))
                                 .clickable { name = k }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )

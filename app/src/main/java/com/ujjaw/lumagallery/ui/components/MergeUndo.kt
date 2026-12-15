@@ -1,6 +1,13 @@
 package com.ujjaw.lumagallery.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,11 +19,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -92,34 +101,53 @@ object MergeUndo {
 
 /** Bottom bar that offers Undo after a merge. Hidden when there is nothing to undo. */
 @Composable
-fun MergeUndoHost(modifier: Modifier = Modifier, accent: Color = Color(0xFF82B1FF)) {
-    val snap = MergeUndo.snapshot ?: return
+fun MergeUndoHost(modifier: Modifier = Modifier, accent: Color = Color(0xFF9DB8FF)) {
+    val snap = MergeUndo.snapshot
     val scope = rememberCoroutineScope()
+    // Keep the last snapshot so the bar can slide out with its text still shown.
+    var last by remember { mutableStateOf<MergeSnapshot?>(null) }
+    if (snap != null) last = snap
     LaunchedEffect(snap) {
-        delay(8000)
-        if (MergeUndo.snapshot === snap) MergeUndo.clear()
+        if (snap != null) {
+            delay(8000)
+            if (MergeUndo.snapshot === snap) MergeUndo.clear()
+        }
     }
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 14.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF2C2C3A))
-            .padding(start = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+    AnimatedVisibility(
+        visible = snap != null,
+        modifier = modifier,
+        enter = slideInVertically(tween(200)) { it / 2 } + fadeIn(tween(160)),
+        exit = slideOutVertically(tween(160)) { it / 2 } + fadeOut(tween(140))
     ) {
-        Text(
-            "Merged into ${personLabel(snap.targetName)}",
-            color = Color.White,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f)
-        )
-        TextButton(onClick = {
-            scope.launch {
-                MergeUndo.undo(com.ujjaw.lumagallery.data.db.AppDb.db)
+        val shown = last ?: return@AnimatedVisibility
+        val shape = RoundedCornerShape(18.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xF2262636), Color(0xF2181822))
+                    )
+                )
+                .border(1.dp, Color(0x26FFFFFF), shape)
+                .padding(start = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Merged into ${personLabel(shown.targetName)}",
+                color = Color.White,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = {
+                scope.launch {
+                    MergeUndo.undo(com.ujjaw.lumagallery.data.db.AppDb.db)
+                }
+            }) {
+                Text("Undo", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
-        }) {
-            Text("Undo", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

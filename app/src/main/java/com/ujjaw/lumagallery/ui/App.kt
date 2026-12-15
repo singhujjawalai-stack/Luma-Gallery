@@ -9,13 +9,24 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Collections
@@ -28,10 +39,12 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,7 +56,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
@@ -260,7 +276,17 @@ private fun MainNav() {
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        NavHost(nav, startDestination = "photos", modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            nav,
+            startDestination = "photos",
+            modifier = Modifier.fillMaxSize(),
+            // Soft, quick fade for every screen. Compose follows the phone's
+            // "remove animations" setting, so these turn off when asked.
+            enterTransition = { fadeIn(tween(200)) + scaleIn(initialScale = 0.985f, animationSpec = tween(200)) },
+            exitTransition = { fadeOut(tween(120)) },
+            popEnterTransition = { fadeIn(tween(180)) },
+            popExitTransition = { fadeOut(tween(120)) }
+        ) {
             composable("photos") { PhotosScreen(nav) }
             composable("albums") { AlbumsScreen(nav) }
             composable("search") { SearchScreen(nav) }
@@ -284,7 +310,17 @@ private fun MainNav() {
             composable("memory") { MemoryScreen(nav) }
             composable("name_review") { NameReviewScreen(nav) }
             composable("merge_review") { MergeSuggestionsScreen(nav) }
-            composable("viewer/{index}") { e ->
+            composable(
+                "viewer/{index}",
+                // The photo grows in from slightly smaller and shrinks back out,
+                // like it is lifted off the grid and put back.
+                enterTransition = {
+                    fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = tween(220))
+                },
+                popExitTransition = {
+                    fadeOut(tween(150)) + scaleOut(targetScale = 0.92f, animationSpec = tween(200))
+                }
+            ) { e ->
                 ViewerScreen(nav, e.arguments?.getString("index")?.toIntOrNull() ?: 0)
             }
             composable("editor/{id}") { e ->
@@ -300,39 +336,71 @@ private fun MainNav() {
         MergeUndoHost(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (route in MAIN_ROUTES) 84.dp else 8.dp)
+                .padding(bottom = if (route in MAIN_ROUTES) 104.dp else 8.dp)
         )
 
         if (route in MAIN_ROUTES) {
-            NavigationBar(
-                containerColor = Color(0xFF101014),
-                modifier = Modifier.align(Alignment.BottomCenter)
+            // Floating glass pill. It sits over the photos so the grid shows
+            // through its soft translucent layer. Android has no cheap true
+            // backdrop blur, so this uses layered translucency and a light edge.
+            val barShape = RoundedCornerShape(26.dp)
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+                    .clip(barShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xD91E1E28), Color(0xD90D0D12))
+                        )
+                    )
+                    .border(1.dp, Color(0x26FFFFFF), barShape)
+                    .padding(vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                NavigationBarItem(
-                    selected = route == "photos",
-                    onClick = { nav.navigate("photos") { launchSingleTop = true; popUpTo("photos") { inclusive = false } } },
-                    icon = { Icon(if (route == "photos") Icons.Filled.PhotoLibrary else Icons.Outlined.PhotoLibrary, null) },
-                    label = { Text("Photos") }
-                )
-                NavigationBarItem(
-                    selected = route == "albums",
-                    onClick = { nav.navigate("albums") { launchSingleTop = true; popUpTo("photos") { saveState = true } } },
-                    icon = { Icon(if (route == "albums") Icons.Filled.Collections else Icons.Outlined.Collections, null) },
-                    label = { Text("Albums") }
-                )
-                NavigationBarItem(
-                    selected = route == "search",
-                    onClick = { nav.navigate("search") { launchSingleTop = true; popUpTo("photos") { saveState = true } } },
-                    icon = { Icon(if (route == "search") Icons.Filled.Search else Icons.Outlined.Search, null) },
-                    label = { Text("Search") }
-                )
-                NavigationBarItem(
-                    selected = route == "people",
-                    onClick = { nav.navigate("people") { launchSingleTop = true; popUpTo("photos") { saveState = true } } },
-                    icon = { Icon(if (route == "people") Icons.Filled.People else Icons.Outlined.People, null) },
-                    label = { Text("People") }
-                )
+                NavTab("Photos", route == "photos", Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary) {
+                    nav.navigate("photos") { launchSingleTop = true; popUpTo("photos") { inclusive = false } }
+                }
+                NavTab("Albums", route == "albums", Icons.Filled.Collections, Icons.Outlined.Collections) {
+                    nav.navigate("albums") { launchSingleTop = true; popUpTo("photos") { saveState = true } }
+                }
+                NavTab("Search", route == "search", Icons.Filled.Search, Icons.Outlined.Search) {
+                    nav.navigate("search") { launchSingleTop = true; popUpTo("photos") { saveState = true } }
+                }
+                NavTab("People", route == "people", Icons.Filled.People, Icons.Outlined.People) {
+                    nav.navigate("people") { launchSingleTop = true; popUpTo("photos") { saveState = true } }
+                }
             }
         }
+    }
+}
+
+/** One tab in the floating glass bar. */
+@Composable
+private fun NavTab(
+    label: String,
+    selected: Boolean,
+    filled: ImageVector,
+    outlined: ImageVector,
+    onClick: () -> Unit
+) {
+    val tint = if (selected) Color(0xFF9DB8FF) else Color(0xFF82879A)
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            if (selected) filled else outlined,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(label, color = tint, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
     }
 }

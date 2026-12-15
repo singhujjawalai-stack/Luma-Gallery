@@ -186,8 +186,8 @@ fun SearchScreen(nav: NavHostController) {
             "Search",
             color = Color.White,
             fontWeight = FontWeight.Bold,
-            fontSize = 26.sp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            fontSize = 24.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
         )
         TextField(
             value = query,
@@ -216,11 +216,11 @@ fun SearchScreen(nav: NavHostController) {
                 }
             },
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color(0xFF1B1B24),
-                unfocusedContainerColor = Color(0xFF1B1B24),
+                focusedContainerColor = Color(0xFF1A1A20),
+                unfocusedContainerColor = Color(0xFF1A1A20),
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
-                cursorColor = Color(0xFF82B1FF),
+                cursorColor = Color(0xFF9DB8FF),
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White
             ),
@@ -229,8 +229,8 @@ fun SearchScreen(nav: NavHostController) {
                 .padding(horizontal = 16.dp)
         )
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val counts = intArrayOf(nameResults.size, contentResults.size, peopleResults.size)
@@ -240,7 +240,9 @@ fun SearchScreen(nav: NavHostController) {
                     onClick = { mode = v },
                     label = { Text(if (counts[v] > 0) "$label ${counts[v]}" else label) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF82B1FF),
+                        containerColor = Color.Transparent,
+                        labelColor = Color(0xFF9A9FAE),
+                        selectedContainerColor = Color(0xFF9DB8FF),
                         selectedLabelColor = Color.Black
                     )
                 )
@@ -249,7 +251,7 @@ fun SearchScreen(nav: NavHostController) {
                 Text("${contentRows.size} indexed", color = Color(0xFF777777), fontSize = 12.sp)
             }
             if (indexing) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF82B1FF))
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF9DB8FF))
             }
         }
         // Date filter: applies to every mode, so "people in 2023" or "last month" works.
@@ -261,11 +263,11 @@ fun SearchScreen(nav: NavHostController) {
                 val sel = dateFilter == filter
                 Text(
                     filter.label,
-                    color = if (sel) Color.Black else Color.White,
+                    color = if (sel) Color.Black else Color(0xFF9A9FAE),
                     fontSize = 12.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (sel) Color(0xFF82B1FF) else Color(0xFF1B1B24))
+                        .background(if (sel) Color(0xFF9DB8FF) else Color.Transparent)
                         .clickable { dateFilter = filter }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
@@ -282,12 +284,12 @@ fun SearchScreen(nav: NavHostController) {
                     val sel = if (name.isEmpty()) folder.isEmpty() else name == folder
                     Text(
                         name.ifEmpty { "All folders" },
-                        color = if (sel) Color.Black else Color.White,
+                        color = if (sel) Color.Black else Color(0xFF9A9FAE),
                         fontSize = 12.sp,
                         maxLines = 1,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (sel) Color(0xFF82B1FF) else Color(0xFF1B1B24))
+                            .background(if (sel) Color(0xFF9DB8FF) else Color.Transparent)
                             .clickable { folder = name }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
@@ -302,7 +304,7 @@ fun SearchScreen(nav: NavHostController) {
                     Text("Recent searches", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     Text(
                         "Clear",
-                        color = Color(0xFF82B1FF),
+                        color = Color(0xFF9DB8FF),
                         fontSize = 12.sp,
                         modifier = Modifier.clickable { SettingsStore.clearRecentSearches() }
                     )
@@ -315,7 +317,7 @@ fun SearchScreen(nav: NavHostController) {
                             fontSize = 12.sp,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(Color(0xFF1B1B24))
+                                .background(Color(0xFF1A1A20))
                                 .clickable { query = word }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         )
@@ -337,7 +339,7 @@ fun SearchScreen(nav: NavHostController) {
                             .width(72.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .then(
-                                if (sel) Modifier.border(2.dp, Color(0xFF82B1FF), RoundedCornerShape(12.dp))
+                                if (sel) Modifier.border(2.dp, Color(0xFF9DB8FF), RoundedCornerShape(12.dp))
                                 else Modifier
                             )
                             .clickable { personId = if (sel) -1L else person.id }
@@ -366,7 +368,7 @@ fun SearchScreen(nav: NavHostController) {
                 verticalArrangement = Arrangement.Center
             ) {
                 if (indexing) {
-                    CircularProgressIndicator(color = Color(0xFF82B1FF))
+                    CircularProgressIndicator(color = Color(0xFF9DB8FF))
                     Text(
                         "Building content index…",
                         color = Color.White,
@@ -454,7 +456,7 @@ fun SearchScreen(nav: NavHostController) {
                 },
                 onEdit = { item -> nav.navigate("editor/${item.id}") },
                 modifier = Modifier.weight(1f),
-                bottomPad = 96.dp
+                bottomPad = 128.dp
             )
         }
     }
